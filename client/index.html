@@ -27321,6 +27321,9 @@ function loadQuickConnectTarget() {
 function clearQuickConnectTarget() {
   localStorage.removeItem(QUICK_CONNECT_TARGET_KEY);
   localStorage.removeItem(PRIVATE_INVITE_TARGET_KEY);
+  sessionStorage.removeItem(PENDING_QUICK_CONNECT_URL_KEY);
+  sessionStorage.removeItem('vaultlix:qr-handshake');
+  quickConnectHandshakePending = false;
 }
 function deferQuickConnectURL(rawURL) {
   try { sessionStorage.setItem(PENDING_QUICK_CONNECT_URL_KEY, String(rawURL || '')); } catch (_) {}
@@ -27705,6 +27708,8 @@ async function performPublicProfileLookup(privateNumber, options = {}, byShareCo
     });
     const result = await response.json();
     if (!response.ok || !result.profile) {
+      // Expired/used invitations are terminal, not a task to retry on every launch.
+      if (response.status === 404 || response.status === 410) clearQuickConnectTarget();
       const message = result.error || i18n('private_number_not_found');
       if (options.onError) options.onError(message);
       else if (options.keepConnectionSheet) setNewConnectionError(message); else toast(message);
@@ -27713,6 +27718,14 @@ async function performPublicProfileLookup(privateNumber, options = {}, byShareCo
     }
     activePublicProfile = result.profile;
     const signedIn = loadAccountState();
+    if (signedIn && normalizePrivateNumber(signedIn.privateNumber) === normalizePrivateNumber(result.profile.privateNumber)) {
+      // A link shared by this account can survive sign-out/sign-in. Resolve it
+      // silently before showing a sheet or trying to redeem our own invitation.
+      clearQuickConnectTarget();
+      closePublicProfile();
+      activePublicProfile = null;
+      return false;
+    }
     const profileName = document.getElementById('public-profile-name');
     const profilePhoto = document.getElementById('public-profile-photo');
     const invitationCopy = document.getElementById('public-profile-invitation-copy');
@@ -27764,11 +27777,15 @@ async function performPublicProfileLookup(privateNumber, options = {}, byShareCo
     return false;
   }
 }
-function closePublicProfile() { document.getElementById('public-profile-overlay').classList.remove('open'); history.replaceState(null, '', '/'); }
+function closePublicProfile({ keepPending = false } = {}) {
+  document.getElementById('public-profile-overlay').classList.remove('open');
+  if (!keepPending) clearQuickConnectTarget();
+  history.replaceState(null, '', '/');
+}
 function openQuickConnectAuthentication(mode = 'create') {
   const authenticationMode = mode === 'login' ? 'login' : 'create';
   const inviterName = activePublicProfile?.displayName || 'your contact';
-  closePublicProfile();
+  closePublicProfile({ keepPending:true });
   if (isNativeApp()) openNativeOnboardingAccount(authenticationMode);
   else { openAccountPanel(); showAccountTab(authenticationMode); }
   const title = document.getElementById('account-title');
@@ -27787,6 +27804,12 @@ async function redeemPrivateInvitation(state) {
     inviteCode,
   });
   if (result.error) {
+    if (result.status === 400 && /own invitation/i.test(result.error)) {
+      clearQuickConnectTarget();
+      closePublicProfile();
+      activePublicProfile = null;
+      return true;
+    }
     toast(result.error);
     if (result.status === 404 || /expired|already used/i.test(result.error)) clearQuickConnectTarget();
     return true;
@@ -27829,7 +27852,6 @@ async function requestPrivateVault(authenticationMode = 'create') {
   if (privateVaultRequestInFlight) return;
   privateVaultRequestInFlight = true;
   try {
-  if (activePublicProfile.privateInvitation && await redeemPrivateInvitation(state)) return;
   if (normalizePrivateNumber(state.privateNumber) === normalizePrivateNumber(activePublicProfile.privateNumber)) {
     clearQuickConnectTarget();
     closePublicProfile();
@@ -27837,6 +27859,7 @@ async function requestPrivateVault(authenticationMode = 'create') {
     toast('That is your own Private Number');
     return;
   }
+  if (activePublicProfile.privateInvitation && await redeemPrivateInvitation(state)) return;
   const existingRoom = roomForPrivateNumber(activePublicProfile.privateNumber);
   if (existingRoom) {
     clearQuickConnectTarget();
