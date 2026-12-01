@@ -3129,6 +3129,13 @@ html.vaultlix-native-android .emergency-sheet{
 .forward-footer button:disabled{opacity:.45;cursor:default}
 .forward-empty{padding:22px 4px;text-align:center;font-size:14px;color:#746a6e}
 
+
+#quick-start-overlay{z-index:12010;background:#fff;backdrop-filter:none;align-items:stretch}
+.quick-start-card{width:min(100%,520px);height:100dvh;margin:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:14px;padding:calc(16px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom));background:#fff;overflow:auto}
+.quick-start-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.quick-start-head strong{font:750 24px Manrope,sans-serif}.quick-start-head button{min-height:44px;padding:8px 12px;background:#fff;color:#682c43;font:650 15px Inter,sans-serif}
+.quick-start-copy{margin:0;color:#75656d;font:500 14px/1.5 Inter,sans-serif}.quick-start-tabs{display:flex;gap:8px}.quick-start-tabs button{flex:1;min-width:0;min-height:46px;padding:9px;border:1px solid #e1d5da;border-radius:14px;background:#fff;color:#682c43;font:650 13px Inter,sans-serif}.quick-start-tabs button[aria-pressed="true"]{background:#682c43;color:#fff;border-color:#682c43}
+.quick-start-player{flex:1;min-height:180px;display:flex;justify-content:center;overflow:hidden;border-radius:20px;background:#fafafa}.quick-start-player video{width:100%;height:100%;max-height:100%;object-fit:contain}.quick-start-note{margin:0;color:#75656d;font:500 12px/1.5 Inter,sans-serif}.quick-start-done{min-height:48px;flex-shrink:0;border-radius:15px;background:#682c43;color:#fff;font:650 15px Inter,sans-serif}
+
 </style>
 <style>
 .account-overlay{position:fixed;inset:0;z-index:12000;background:rgba(39,29,37,.48);backdrop-filter:blur(5px);display:none;align-items:flex-end;justify-content:center;padding:0}
@@ -5297,6 +5304,20 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
       </div>
     </div>
   </div>
+</div>
+
+<div class="account-overlay" id="quick-start-overlay">
+  <section class="quick-start-card" role="dialog" aria-modal="true" aria-labelledby="quick-start-title">
+    <div class="quick-start-head"><strong id="quick-start-title">Make yourself at home</strong><button type="button" id="quick-start-skip" onclick="dismissQuickStart()">Skip</button></div>
+    <p class="quick-start-copy">Two quick videos to get you started. Watch either, or jump straight in.</p>
+    <div class="quick-start-tabs" aria-label="Quick start videos">
+      <button type="button" data-quick-start="invite" aria-pressed="true" onclick="selectQuickStartVideo('invite')">Share an invite · 15s</button>
+      <button type="button" data-quick-start="portrait" aria-pressed="false" onclick="selectQuickStartVideo('portrait')">Create a portrait · 20s</button>
+    </div>
+    <div class="quick-start-player"><video id="quick-start-video" controls playsinline preload="none" aria-label="How to share a one-time invite"></video></div>
+    <p class="quick-start-note" id="quick-start-note">Tap play to watch. You can skip at any time.</p>
+    <button class="quick-start-done" type="button" onclick="dismissQuickStart()">Continue to Vaultlix</button>
+  </section>
 </div>
 
 <div class="account-overlay" id="first-connection-overlay">
@@ -15468,7 +15489,51 @@ async function finishNativeOnboarding(enableNotifications) {
   if (!resumedQuickConnect) maybeOpenFirstConnectionGuide();
 }
 
+const QUICK_START_KEY_PREFIX = 'vaultlix_quick_start_v1:';
+function quickStartKey(state = loadAccountState()) {
+  return state?.accountId ? QUICK_START_KEY_PREFIX + state.accountId : null;
+}
+function maybeOpenQuickStart() {
+  const key = quickStartKey();
+  if (!key || localStorage.getItem(key) !== 'pending') return false;
+  const overlay = document.getElementById('quick-start-overlay');
+  if (!overlay) return false;
+  if (overlay.classList.contains('open')) return true;
+  overlay.classList.add('open');
+  selectQuickStartVideo('invite');
+  document.getElementById('quick-start-skip')?.focus();
+  return true;
+}
+function selectQuickStartVideo(topic) {
+  const portrait = topic === 'portrait';
+  const video = document.getElementById('quick-start-video');
+  if (!video) return;
+  video.pause();
+  video.src = portrait ? '/media/quick-start-portrait.v1.mp4' : '/media/quick-start-invite.v1.mp4';
+  video.poster = portrait ? '/media/quick-start-portrait.v1.jpg' : '/media/quick-start-invite.v1.jpg';
+  video.setAttribute('aria-label', portrait ? 'How to create a portrait' : 'How to share a one-time invite');
+  video.load();
+  document.querySelectorAll('[data-quick-start]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.quickStart === (portrait ? 'portrait' : 'invite'))));
+  const note = document.getElementById('quick-start-note');
+  if (note) note.textContent = 'Tap play to watch. You can skip at any time.';
+  video.onerror = () => { if (note) note.textContent = 'Video unavailable right now. You can continue and explore Vaultlix.'; };
+}
+function dismissQuickStart() {
+  const key = quickStartKey();
+  if (key) localStorage.setItem(key, 'complete');
+  const video = document.getElementById('quick-start-video');
+  if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+  document.getElementById('quick-start-overlay')?.classList.remove('open');
+  maybeOpenFirstConnectionGuide();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) document.getElementById('quick-start-video')?.pause();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && document.getElementById('quick-start-overlay')?.classList.contains('open')) dismissQuickStart();
+});
 function maybeOpenFirstConnectionGuide() {
+  if (maybeOpenQuickStart()) return true;
   if (localStorage.getItem(FIRST_CONNECTION_GUIDE_KEY) !== 'pending' || !loadAccountState()) return false;
   if (rooms.size > 0) {
     localStorage.setItem(FIRST_CONNECTION_GUIDE_KEY, 'complete');
@@ -18032,6 +18097,7 @@ async function createAnonymousAccount(event) {
     const accountCreatedAt = Date.now();
     saveAccountState({ v:4, privateNumber, profileShareCode:result.profileShareCode, displayName, profileImage:safeProfileImageUri(result.profileImage), accountId, sessionToken:result.sessionToken, masterKey:masterKeyEncoded, revision:result.revision, recoveryCodeWrap, recoveryBackupConfirmedAt:0, accountCreatedAt, recoveryReminderDueAt:accountCreatedAt + RECOVERY_FIRST_REMINDER_MS, numberCategory:pendingPrivateNumberCategory, tier:result.tier || 'standard', isFounding:!!result.isFounding });
     localStorage.setItem(FIRST_CONNECTION_GUIDE_KEY, 'pending');
+    localStorage.setItem(quickStartKey(), 'pending');
     if (document.getElementById('account-overlay').classList.contains('native-onboarding-account')) localStorage.setItem(NATIVE_ONBOARDING_KEY, 'notifications');
     document.getElementById('account-guest-view').style.display = 'none';
     accountCreated = true;
@@ -22286,12 +22352,12 @@ function renderVaultList() {
   const latestVaultlixUpdate=availableVaultlixUpdates()[0] || null;
   if (rooms.size === 0 && privateGroups.size === 0 && pendingIncomingConnections.length === 0 && pendingOutgoingConnections.length === 0 && !latestVaultlixUpdate) {
     body._vaultlixChatListHtml = null;
-    body.innerHTML = `${vaultSearchActive ? '' : inviteCardHtml() + avatarOfferHtml()}<div class="vault-list-empty"><strong>${escHtml(i18n('start_conversation'))}</strong>${escHtml(i18n('start_conversation_help'))}</div>`;
+    body.innerHTML = `${vaultSearchActive ? '' : inviteCardHtml()}<div class="vault-list-empty"><strong>${escHtml(i18n('start_conversation'))}</strong>${escHtml(i18n('start_conversation_help'))}</div>`;
     return;
   }
   const searchQuery = vaultSearchActive ? vaultSearchQuery : '';
   if (!searchQuery) refreshDailyLookNudge().catch(() => {});
-  let html = searchQuery ? '' : vaultlixUpdateRowHtml(latestVaultlixUpdate) + inviteCardHtml() + avatarOfferHtml() + dailyLookNudgeHtml() + requestsRowHtml();
+  let html = searchQuery ? '' : vaultlixUpdateRowHtml(latestVaultlixUpdate) + inviteCardHtml() + dailyLookNudgeHtml() + requestsRowHtml();
   const hiddenStatusIds = statusHiddenIds();
   const liveStatusAuthors = new Set(statusFeed
     .filter(item => !item.own && !hiddenStatusIds.has(item.id))
