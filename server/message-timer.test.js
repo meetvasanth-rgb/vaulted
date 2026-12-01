@@ -89,6 +89,16 @@ test('timer changes never expire earlier untimed messages and old timed messages
   assert.equal(notices.length,1);assert.equal(notices[0].deleteTimerSeconds,0);
   assert.equal(notices[0].content,'v:encrypted-notice');
 
+  const dayTimer = await post(base,'/api/set-timer',{...auth,deleteTimer:86400});
+  assert.equal(dayTimer.deleteTimer,86400);
+  await send('twenty-four-hours');
+  await post(base,'/api/read',{code:created.code,token:peer.token,msgIds:['twenty-four-hours']});
+  await post(base,'/api/set-timer',{...auth,deleteTimer:0});
+  poll=await post(base,'/api/poll',{code:created.code,token:peer.token,lastSeq:0,full:1});
+  const dayMessage=poll.messages.find(m=>m.id==='twenty-four-hours');
+  assert.equal(dayMessage.deleteTimerSeconds,86400);
+  assert.ok(dayMessage.readAt);
+
 });
 
 const vm = require('node:vm');
@@ -97,6 +107,20 @@ function clientFunction(name) {
   const start=source.indexOf('function '+name+'(');
   return source.slice(start,source.indexOf('\n}',start)+2);
 }
+test('24 hours is selectable at creation and in the chat timer and schedules a full day after reading',()=>{
+  for(const id of ['timer-select','timer-bar-select']) {
+    const select=source.match(new RegExp('<select[^>]*id="'+id+'"[^>]*>[\\s\\S]*?</select>'))[0];
+    assert.match(select, /<option value="86400"[^>]*>24 hours(?: after read)?<\/option>/);
+  }
+  const scheduled=[];
+  const context=vm.createContext({Date:{now:()=>10000},activeRoomCode:null,persistDeleteLedger(){},persistRoomSeq(){},setTimeout:(fn,ms)=>{scheduled.push(ms);return scheduled.length;},removeMessageRecord(){}});
+  vm.runInContext(clientFunction('startReceiveDeleteTimer'),context);
+  const message={id:'day',deleteTimerSeconds:86400};
+  const room={messages:[message],deleteLedger:new Map(),msgTimers:new Map()};
+  context.startReceiveDeleteTimer(room,'day',86400);
+  assert.equal(message.deleteAt,10000+86400000);
+  assert.deepEqual(scheduled,[86400000]);
+});
 test('client ignores room timer for old messages and repeated reads never extend a countdown',()=>{
   const scheduled=[];
   const context={api:()=>Promise.resolve({}),Date:{now:()=>10000},activeRoomCode:null,persistDeleteLedger(){},persistRoomSeq(){},setTimeout:(fn,ms)=>{scheduled.push(ms);return scheduled.length;},removeMessageRecord(){}};
