@@ -821,6 +821,7 @@ class PostgresStore {
           pubKey:member.public_key || null, lastSeen:Number(member.last_seen || 0),
           pushSub:push.pushSub || null, fcmToken:push.fcmToken || null,
           apnsToken:push.apnsToken || null, apnsEnvironment:push.apnsEnvironment || null,
+          apnsAlertsEnabled:push.apnsAlertsEnabled !== false,
           voipToken:push.voipToken || null, voipEnvironment:push.voipEnvironment || null,
           nativeRoomHandle:push.nativeRoomHandle || null,
           ...(push.hidePreview ? { hidePreview:true } : {}),
@@ -928,6 +929,7 @@ class PostgresStore {
       JSON.stringify({
         pushSub:member.pushSub || null, apnsToken:member.apnsToken || null,
         apnsEnvironment:member.apnsEnvironment || null, fcmToken:member.fcmToken || null,
+        apnsAlertsEnabled:member.apnsAlertsEnabled !== false,
         voipToken:member.voipToken || null, voipEnvironment:member.voipEnvironment || null,
         nativeRoomHandle:member.nativeRoomHandle || null,
         hidePreview:member.hidePreview === true || undefined,

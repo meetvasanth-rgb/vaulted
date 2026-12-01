@@ -958,8 +958,12 @@ function sendApnsNotification(member, payload, ttlSeconds) {
   if (!APNS_CONFIGURED || !member.apnsToken) return Promise.resolve(false);
   let parsed;
   try { parsed = JSON.parse(payload); } catch (e) { return Promise.resolve(false); }
+  const backgroundOnly = member.apnsAlertsEnabled === false;
+  // Respect denied/deferred alert permission. Only message delivery transport
+  // may wake the app silently; announcements and other alerts stay disabled.
+  if (backgroundOnly && !parsed.msgId) return Promise.resolve(false);
   const body = JSON.stringify({
-    aps: {
+    aps: backgroundOnly ? { 'content-available': 1 } : {
       alert: { title: parsed.announcement ? (parsed.title || '') : (parsed.title || 'Vaultlix'),
         body: parsed.announcement ? (parsed.body || '') : (parsed.body || 'New activity') },
       // Calls always ring with the standard sound; only message-type alerts
@@ -1024,8 +1028,8 @@ function sendApnsNotification(member, payload, ttlSeconds) {
         ':path': `/3/device/${member.apnsToken}`,
         authorization: `bearer ${getApnsJwt()}`,
         'apns-topic': APNS_BUNDLE_ID,
-        'apns-push-type': 'alert',
-        'apns-priority': '10',
+        'apns-push-type': backgroundOnly ? 'background' : 'alert',
+        'apns-priority': backgroundOnly ? '5' : '10',
         'apns-expiration': String(Math.floor(Date.now() / 1000) + Math.max(0, ttlSeconds || 0)),
         'content-type': 'application/json',
         'content-length': Buffer.byteLength(body),
@@ -5347,7 +5351,7 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
       const apnsToken = validateApnsToken(d.deviceToken);
       if (!apnsToken) return resErr(res, 'Invalid device token.', 400);
       if (d.environment !== 'sandbox' && d.environment !== 'production') return resErr(res, 'Invalid APNs environment.', 400);
-      destination = { platform:'ios', apnsToken, apnsEnvironment:d.environment, deviceHash, updatedAt:Date.now(), tone:storedMessageTone(d.tone) };
+      destination = { platform:'ios', apnsToken, apnsEnvironment:d.environment, apnsAlertsEnabled:d.alertsEnabled !== false, deviceHash, updatedAt:Date.now(), tone:storedMessageTone(d.tone) };
     } else {
       return resErr(res, 'Invalid native platform.', 400);
     }
@@ -6141,9 +6145,9 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
         // urgency:'high' asks the push service (Apple/Google's relay) to wake the
         // device promptly instead of batching/deferring — matters most on iOS,
         // which is more aggressive about delaying "normal" priority pushes to a
-        // locked, idle device. TTL is a 60s delivery window if the device is briefly
-        // unreachable (e.g. no signal), after which the push service drops it.
-        sendMemberPush(mb, payload, { urgency: 'high', TTL: 60, label: 'message' });
+        // Keep the delivery wake-up available through an overnight offline
+        // period, rather than discarding it after just sixty seconds.
+        sendMemberPush(mb, payload, { urgency: 'high', TTL: 24 * 60 * 60, label: 'message' });
 
         // Same reasoning as the call-invite retry below: iOS web push has
         // meaningfully lower single-attempt delivery odds than Android (no
@@ -6248,6 +6252,7 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
       if (d.environment !== 'sandbox' && d.environment !== 'production') return resErr(res,'Invalid APNs environment.',400);
       m.apnsToken = deviceToken;
       m.apnsEnvironment = d.environment;
+      m.apnsAlertsEnabled = d.alertsEnabled !== false;
       m.apnsTone = storedMessageTone(d.tone);
       delete m.tone;
     } else {
@@ -8303,7 +8308,7 @@ function hydrateAccounts(entries, source) {
           const apnsToken = validateApnsToken(destination.apnsToken);
           const apnsEnvironment = destination.apnsEnvironment === 'sandbox' ? 'sandbox' : 'production';
           const deviceHash = /^[a-f0-9]{64}$/.test(destination.deviceHash || '') ? destination.deviceHash : null;
-          return apnsToken ? [{ platform:'ios', apnsToken, apnsEnvironment, deviceHash, updatedAt:Number(destination.updatedAt) || 0, tone:storedMessageTone(destination.tone) }] : [];
+          return apnsToken ? [{ platform:'ios', apnsToken, apnsEnvironment, apnsAlertsEnabled:destination.apnsAlertsEnabled !== false, deviceHash, updatedAt:Number(destination.updatedAt) || 0, tone:storedMessageTone(destination.tone) }] : [];
         }
         return [];
       }).slice(-10);

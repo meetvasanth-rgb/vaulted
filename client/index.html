@@ -20198,6 +20198,7 @@ async function registerNativeTokenForRoom(room) {
     token: room.token,
     deviceToken: nativePushToken,
     platform,
+    alertsEnabled: nativePushPermission === 'granted',
     environment: nativeVoipRegistration?.environment || 'production',
     tone: selectedMessageTone(),
     announcementPushVersion: nativeAnnouncementPushVersion(),
@@ -20214,6 +20215,7 @@ async function registerNativeTokenForAccount() {
     deviceId: accountDeviceId(),
     deviceToken: nativePushToken,
     platform,
+    alertsEnabled: nativePushPermission === 'granted',
     environment: nativeVoipRegistration?.environment || 'production',
     tone: selectedMessageTone(),
     announcementPushVersion: nativeAnnouncementPushVersion(),
@@ -20315,22 +20317,27 @@ function applyNativePushStatus(el) {
   el.onclick = nativePushCanPrompt() ? () => requestPushPermission() : null;
 }
 
+let nativePushRefreshPromise = null;
 async function refreshNativePushPermission() {
-  const plugin = nativePushPlugin();
-  if (!plugin) return;
-  await ensureNativePushListeners();
-  try {
-    const status = await plugin.checkPermissions();
-    nativePushPermission = status?.receive || 'prompt';
-  } catch (e) { /* keep the last known state */ }
-  applyNativePushStatus(document.getElementById('push-status'));
-  // On Android the FCM token does not depend on the notification permission (the
-  // permission only governs whether alerts are shown), so register regardless —
-  // otherwise a phone that reports the permission as undecided never sends its
-  // token or its tone to the server.
-  if (nativePushPermission === 'granted' || nativePlatform() === 'android') {
+  if (nativePushRefreshPromise) return nativePushRefreshPromise;
+  nativePushRefreshPromise = (async () => {
+    const plugin = nativePushPlugin();
+    if (!plugin) return;
+    await ensureNativePushListeners();
+    try {
+      const status = await plugin.checkPermissions();
+      nativePushPermission = status?.receive || 'prompt';
+    } catch (e) { /* keep the last known state */ }
+    applyNativePushStatus(document.getElementById('push-status'));
+    // Transport registration is separate from permission to show alerts on both
+    // platforms. iOS can receive a background delivery update without banners or
+    // sound; withholding the APNs token here made that path impossible.
     try { await plugin.register(); } catch (e) {}
-  }
+    if (nativePushToken) {
+      await registerNativeTokenForAccount();
+    }
+  })().finally(() => { nativePushRefreshPromise = null; });
+  return nativePushRefreshPromise;
 }
 
 async function requestNativePushPermission() {
@@ -20348,12 +20355,11 @@ async function requestNativePushPermission() {
     return;
   }
   nativePushPermission = status.receive;
-  if (status.receive === 'granted') {
-    await plugin.register();
-  } else if (status.receive === 'denied') {
+  await plugin.register();
+  if (status.receive === 'denied') {
     const settingsName = nativePlatform() === 'android' ? 'Android Settings' : 'iPhone Settings';
     toast(`Notifications are blocked. Enable Vaultlix in ${settingsName} → Notifications.`);
-  } else if (nativePlatform() === 'android') {
+  } else if (status.receive !== 'granted' && nativePlatform() === 'android') {
     // Android shows its permission dialog only a limited number of times; when it
     // did not appear, say where to switch notifications on instead of doing nothing.
     toast('Turn on notifications in Android Settings → Apps → Vaultlix → Notifications.');
@@ -20521,7 +20527,7 @@ async function initPushForRoom(room) {
   if (isNativeApp()) {
     await ensureNativePushListeners();
     await refreshNativePushPermission();
-    if ((nativePushPermission === 'granted' || nativePlatform() === 'android') && nativePushToken) await registerNativeTokenForRoom(room);
+    if (nativePushToken) await registerNativeTokenForRoom(room);
     return;
   }
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
