@@ -44,8 +44,8 @@ test('Daily Look sends only an explicitly selected, reduced image, preserves its
   assert.match(client, /requestPortraitStudioConsent\(\)/);
   assert.match(client, /portraitConsentVersion:PORTRAIT_STUDIO_CONSENT_VERSION/);
   assert.match(server, /d\.portraitConsentVersion !== 1/);
-  assert.match(client, /data-native-onboarding-page="portrait-consent"/);
-  assert.match(client, /Permission can be withdrawn in Settings/);
+  assert.doesNotMatch(client, /data-native-onboarding-page="portrait-consent"/);
+  assert.match(client, /withdraw this permission in Settings/);
   assert.match(client, /id="settings-portrait-consent-row"/);
   assert.match(client, /const prepared = await prepareDailyLookImage\(file\)/);
   assert.match(client, /4096 \/ longestEdge/);

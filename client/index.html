@@ -3926,20 +3926,13 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
 <div id="s-native-onboarding" class="screen">
   <main class="native-onboarding-shell">
     <div class="native-onboarding-brand"><span class="native-onboarding-brand-mark"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/></svg></span><span>Vaultlix</span></div>
-    <div class="native-onboarding-progress" aria-label="Onboarding progress"><span class="active"></span><span></span><span></span><span></span><span data-android-fullscreen-step></span></div>
+    <div class="native-onboarding-progress" aria-label="Onboarding progress"><span class="active"></span><span></span><span></span><span data-android-fullscreen-step></span></div>
     <section class="native-onboarding-page active" data-native-onboarding-page="welcome">
       <div class="native-onboarding-art"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.5 3 7.8 7.5 9.5 4.5-1.7 7.5-5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></div>
       <div class="native-onboarding-kicker">Private by design</div>
       <h1 class="native-onboarding-title">Your identity belongs to you.</h1>
       <p class="native-onboarding-copy">Vaultlix gives you a private number for encrypted conversations—without asking for your phone number, email, or contacts.</p>
       <div class="native-onboarding-points"><div class="native-onboarding-point">No phone number or email</div><div class="native-onboarding-point">No contact-list upload</div><div class="native-onboarding-point">Connections require your approval</div></div>
-    </section>
-    <section class="native-onboarding-page" data-native-onboarding-page="portrait-consent">
-      <div class="native-onboarding-art"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><circle cx="9" cy="10" r="2"/><path d="m5 17 4-4 3 3 2-2 5 3"/></svg></div>
-      <div class="native-onboarding-kicker">Portrait Studio privacy</div>
-      <h1 class="native-onboarding-title">Your photo. Your choice.</h1>
-      <p class="native-onboarding-copy">If you allow Portrait Studio, only the photo you select is sent securely to OpenAI or Google Gemini to create the chosen portrait. Vaultlix does not keep the original photo.</p>
-      <div class="native-onboarding-points"><div class="native-onboarding-point">Nothing is sent until you choose a photo</div><div class="native-onboarding-point">Used only for the portrait you request</div><div class="native-onboarding-point">Permission can be withdrawn in Settings</div></div>
     </section>
     <section class="native-onboarding-page" data-native-onboarding-page="identity">
       <div class="native-onboarding-kicker">Set up your identity</div>
@@ -4418,7 +4411,7 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
       <h3>Third-party services</h3>
       <p>Vaultlix is hosted on Railway (railway.app). Railway may collect standard infrastructure logs including IP addresses. Please review Railway's privacy policy for details. We use Google Fonts for typography — fonts are loaded from Google's servers. Voice and video calls use Cloudflare's TURN service, which relays DTLS-SRTP-encrypted media packets and processes the connection metadata required to operate the relay but cannot decrypt call audio or video. Push notifications are delivered through Apple's and Google's respective push notification services, which process notification text and delivery metadata. Small message envelopes may also be carried as end-to-end encrypted ciphertext so the device can prepare them before the app opens. These providers do not receive the decryption keys and cannot read those encrypted messages.</p>
       <p>If you open the GIF picker, your device sends searches, language/region settings, and ordinary network information such as your IP address directly to KLIPY. When a GIF is displayed, the recipient's device loads it directly from KLIPY. The selected GIF reference is included inside the end-to-end encrypted Vaultlix message, but the GIF file itself is delivered by KLIPY and is not end-to-end encrypted by Vaultlix. Vaultlix does not send your private number to KLIPY or proxy, cache, or re-host KLIPY media.</p>
-      <p>If you expressly use Portrait Studio, the photo you select is sent to OpenAI to create the requested image. Vaultlix does not keep the selected source photo after that request. OpenAI may retain API inputs and outputs for abuse monitoring under its API data controls; API data is not used to train OpenAI models by default. The created image remains on your device unless you choose to use it as your Vaultlix profile image.</p>
+      <p>If you expressly use Portrait Studio, the photo you select is sent to OpenAI or Google Gemini to create the requested image. Vaultlix does not keep the selected source photo after that request. Processing providers may retain inputs and outputs under their own data policies. The created image remains on your device unless you choose to use it as your Vaultlix profile image.</p>
     </div>
 
     <div class="legal-section">
@@ -4479,6 +4472,12 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
     <div class="legal-section">
       <h3>What Vaultlix is</h3>
       <p>Vaultlix is a private, encrypted messaging, voice, and video-calling service. Each user receives a Vaultlix Private Number and can exchange connection requests without providing Vaultlix a phone number, email address, contact list, or real name. Conversations are one-to-one and subject to the deletion and retention controls described in our Privacy Policy.</p>
+    </div>
+
+    <div class="legal-section">
+      <h3>Portrait Studio photo processing</h3>
+      <p>Portrait Studio is an optional photo-creation feature. By accepting the account terms with the displayed Portrait Studio disclosure, you authorise Vaultlix to send only the photo you select to OpenAI or Google Gemini when you tap Create My Portrait. This permission does not upload photos automatically or grant access to your photo library, messages or attachments. Ordinary private conversations remain separate from portrait processing.</p>
+      <p>Vaultlix does not keep the selected original photo after the request. Processing providers may retain inputs and outputs under their own data policies. You can withdraw Portrait Studio permission in Settings → Privacy &amp; Security and continue using messaging. If permission is withdrawn, creating another portrait requires your permission again.</p>
     </div>
 
     <div class="legal-section">
@@ -5219,7 +5218,7 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
         <button class="account-tab" data-account-tab="login" data-i18n="sign_in" onclick="showAccountTab('login')">Sign in</button>
         <button class="account-tab" data-account-tab="recover" data-i18n="recover" onclick="showAccountTab('recover')">Recover</button>
       </div>
-      <label class="account-terms-consent"><input id="account-terms-consent" type="checkbox"/><span>I agree to the Vaultlix Terms of Service. Vaultlix has no tolerance for objectionable content or abusive users.</span></label>
+      <label class="account-terms-consent"><input id="account-terms-consent" type="checkbox"/><span>I agree to the Vaultlix Terms of Service and allow Portrait Studio photo processing: when I choose a photo and tap Create My Portrait, it is sent to OpenAI or Google Gemini to create my requested portrait. No photo is uploaded automatically. I can withdraw this permission in Settings → Privacy &amp; Security. Vaultlix has no tolerance for objectionable content or abusive users.</span></label>
       <button class="account-terms-link" type="button" onclick="openAccountTerms()">Read the full Terms of Service</button>
       <form class="account-form active" id="account-create-form" onsubmit="createAnonymousAccount(event)">
         <div class="onboarding-progress" aria-label="Account creation progress"><span class="active"></span><span></span><span></span></div>
@@ -14411,7 +14410,7 @@ function requestPortraitStudioConsent() {
     overlay.innerHTML = `<div class="account-card" role="dialog" aria-modal="true" aria-labelledby="portrait-consent-title">
       <div class="account-head"><div><div class="account-kicker">Portrait Studio privacy</div><div class="account-title" id="portrait-consent-title">Allow portrait processing?</div></div></div>
       <p class="account-help">Only the photo you select will be sent securely to OpenAI or Google Gemini to create the portrait style you request. Vaultlix does not keep the original photo.</p>
-      <div class="daily-look-consent">Nothing is sent until you choose a photo. This permission can be withdrawn later in Settings → Privacy &amp; Security.</div>
+      <div class="daily-look-consent">Nothing is sent until you choose a photo and tap Create My Portrait. This permission can be withdrawn later in Settings → Privacy &amp; Security.</div>
       <button class="account-primary" type="button" data-portrait-consent-allow>Allow Portrait Studio</button>
       <button class="account-secondary" type="button" data-portrait-consent-decline>Not now</button>
     </div>`;
@@ -15397,21 +15396,23 @@ function renderNativeOnboarding(page) {
   document.querySelectorAll('[data-native-onboarding-page]').forEach(el => el.classList.toggle('active', el.dataset.nativeOnboardingPage === page));
   const androidFullScreenStep = nativePlatform() === 'android';
   document.querySelectorAll('[data-android-fullscreen-step]').forEach(el => { el.style.display = androidFullScreenStep ? '' : 'none'; });
-  const order = { welcome:1, 'portrait-consent':2, identity:3, notifications:4, 'fullscreen-calls':5 };
+  const order = { welcome:1, identity:2, notifications:3, 'fullscreen-calls':4 };
   document.querySelectorAll('#s-native-onboarding .native-onboarding-progress span').forEach((el, index) => el.classList.toggle('active', index < order[page]));
   const primary = document.getElementById('native-onboarding-primary');
   const secondary = document.getElementById('native-onboarding-secondary');
   const note = document.getElementById('native-onboarding-note');
-  primary.textContent = page === 'welcome' ? 'Get started' : page === 'portrait-consent' ? 'Allow Portrait Studio' : page === 'identity' ? 'Create my Private Number' : page === 'notifications' ? 'Enable notifications' : 'Open Android Settings';
+  primary.textContent = page === 'welcome' ? 'Get started' : page === 'identity' ? 'Create my Private Number' : page === 'notifications' ? 'Enable notifications' : 'Open Android Settings';
   const inviteButton = document.getElementById('native-onboarding-invite');
   if (inviteButton) inviteButton.style.display = page === 'welcome' || page === 'identity' ? '' : 'none';
   secondary.style.display = '';
-  secondary.textContent = page === 'portrait-consent' || page === 'notifications' ? 'Not now' : page === 'fullscreen-calls' ? 'Continue without full-screen calls' : 'Sign in';
+  secondary.textContent = page === 'notifications' ? 'Not now' : page === 'fullscreen-calls' ? 'Continue without full-screen calls' : 'Sign in';
   note.style.display = page === 'notifications' || page === 'fullscreen-calls' ? '' : 'none';
   note.textContent = page === 'fullscreen-calls' ? 'You can change this later in Android Settings.' : 'You can change notification access later in Settings.';
   if (page === 'fullscreen-calls') refreshFullScreenCallAccess();
 }
 function openNativeOnboarding(page = 'welcome') {
+  // Migrate a first-run session paused on the retired portrait permission page.
+  if (page === 'portrait-consent') page = 'identity';
   localStorage.setItem(NATIVE_ONBOARDING_KEY, page);
   showScreen('s-native-onboarding');
   renderNativeOnboarding(page);
@@ -15422,8 +15423,7 @@ function openNativeOnboardingAccount(tab) {
   showAccountTab(tab);
 }
 async function advanceNativeOnboarding() {
-  if (nativeOnboardingPage === 'welcome') { openNativeOnboarding('portrait-consent'); return; }
-  if (nativeOnboardingPage === 'portrait-consent') { setPortraitStudioConsent(true); openNativeOnboarding('identity'); return; }
+  if (nativeOnboardingPage === 'welcome') { openNativeOnboarding('identity'); return; }
   if (nativeOnboardingPage === 'identity') { openNativeOnboardingAccount('create'); return; }
   if (nativeOnboardingPage === 'notifications') {
     await requestNativePushPermission();
@@ -15437,11 +15437,6 @@ async function advanceNativeOnboarding() {
   }
 }
 function nativeOnboardingSecondary() {
-  if (nativeOnboardingPage === 'portrait-consent') {
-    setPortraitStudioConsent(false);
-    openNativeOnboarding('identity');
-    return;
-  }
   if (nativeOnboardingPage === 'notifications') {
     if (nativePlatform() === 'android') openNativeOnboarding('fullscreen-calls');
     else finishNativeOnboarding(false);
@@ -16135,7 +16130,10 @@ function returnFromAccountTerms() {
 }
 function requireAccountTerms() {
   const consent = document.getElementById('account-terms-consent');
-  if (consent?.checked) return true;
+  if (consent?.checked) {
+    setPortraitStudioConsent(true);
+    return true;
+  }
   toast('Agree to the Terms of Service to continue');
   consent?.focus();
   return false;
