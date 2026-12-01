@@ -4921,7 +4921,6 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
                 <div class="profile-photo-submenu-label">Profile photo</div>
                 <button class="profile-photo-action" id="account-profile-photo-change" type="button" onclick="closeProfilePhotoMenu();chooseProfileImage()">Add image</button>
                 <button class="profile-photo-action" id="account-profile-photo-view" type="button" onclick="closeProfilePhotoMenu();viewOwnProfileImage()" hidden>View full size</button>
-                <button class="profile-photo-action" id="account-profile-photo-pixel-preview" type="button" onclick="closeProfilePhotoMenu();openProfilePixelPreview()" hidden>Preview pixel animation</button>
                 <div class="profile-photo-submenu-label">Create</div>
                 <button class="profile-photo-action" type="button" onclick="closeProfilePhotoMenu();openAvatarBuilder()">Create my avatar</button>
                 <button class="profile-photo-action" type="button" onclick="closeProfilePhotoMenu();openAvatarFromPhoto()">Avatar from a photo</button>
@@ -13964,9 +13963,7 @@ function renderAccountProfilePhoto(state = loadAccountState()) {
     preview.onkeydown = null;
   }
   const view = document.getElementById('account-profile-photo-view');
-  const pixelPreview = document.getElementById('account-profile-photo-pixel-preview');
   if (view) view.hidden = !image;
-  if (pixelPreview) pixelPreview.hidden = !image;
   if (change) change.textContent = image ? 'Change image' : 'Add image';
   if (remove) remove.hidden = !image;
 }
