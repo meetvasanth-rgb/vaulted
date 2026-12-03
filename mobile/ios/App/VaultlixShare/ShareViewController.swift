@@ -4,6 +4,7 @@ import CryptoKit
 import CommonCrypto
 import ImageIO
 import AVFoundation
+import PDFKit
 
 final class ShareViewController: UIViewController {
     private struct PreparedAttachment {
@@ -12,6 +13,8 @@ final class ShareViewController: UIViewController {
         let data: Data
         let imagePreview: String?
         let videoThumb: String?
+        var pdfPreview: String? = nil
+        var pageCount: Int = 0
         var isImage: Bool { mime.hasPrefix("image/") }
     }
     private struct ProviderInput { let provider: NSItemProvider; let type: UTType; let identifier: String }
@@ -24,8 +27,8 @@ final class ShareViewController: UIViewController {
     private let appGroup = "group.com.vaultlix.app"
     private let appLockKey = "vaultlix.share.app-lock.v1"
     private let appLockFailureKey = "vaultlix.share.app-lock-failures.v1"
-    private let maximumSourceBytes = 25 * 1024 * 1024
-    private let maximumEncryptedBytes = 48 * 1024 * 1024
+    private let maximumSourceBytes = 50 * 1024 * 1024
+    private let maximumEncryptedBytes = 96 * 1024 * 1024
     private var started = false
     private var preparedAttachments: [PreparedAttachment] = []
     private var rooms: [NativeCallRoom] = []
@@ -173,19 +176,12 @@ final class ShareViewController: UIViewController {
         func loadProvider(at index: Int) {
             guard providers.indices.contains(index) else {
                 self.preparedAttachments = loaded.sorted { $0.0 < $1.0 }.map(\.1)
-                guard !self.preparedAttachments.isEmpty else { self.showFailure("The selected attachment could not be read or was larger than 25 MB."); return }
+                guard !self.preparedAttachments.isEmpty else { self.showFailure("The selected attachment could not be read or was larger than 50 MB."); return }
                 if let config = self.loadAppLockConfig() { self.showAppLock(config) } else { self.showRecipients() }
                 return
             }
             let input = providers[index]
-            input.provider.loadDataRepresentation(forTypeIdentifier: input.identifier) { data, _ in
-                let prepared: PreparedAttachment? = autoreleasepool {
-                    guard let data, !data.isEmpty, data.count <= self.maximumSourceBytes else { return nil }
-                    if input.type.conforms(to: .image) {
-                        return self.optimizedImage(data, sourceName: input.provider.suggestedName, index: index)
-                    }
-                    return self.preparedFile(data, type: input.type, sourceName: input.provider.suggestedName, index: index)
-                }
+            self.loadAttachment(input, index: index) { prepared in
                 DispatchQueue.main.async {
                     if let prepared { loaded.append((index, prepared)) }
                     loadProvider(at: index + 1)
@@ -195,12 +191,38 @@ final class ShareViewController: UIViewController {
         loadProvider(at: 0)
     }
 
+    private func loadAttachment(_ input: ProviderInput, index: Int, completion: @escaping (PreparedAttachment?) -> Void) {
+        func prepare(_ data: Data?, name: String?) -> PreparedAttachment? {
+            return autoreleasepool {
+                guard let data, !data.isEmpty, data.count <= self.maximumSourceBytes else { return nil }
+                if input.type.conforms(to: .image) {
+                    return self.optimizedImage(data, sourceName: name, index: index)
+                }
+                return self.preparedFile(data, type: input.type, sourceName: name, index: index)
+            }
+        }
+        // Data representations can omit suggestedName (notably shared PDFs).
+        // Read the temporary file while its provider callback is alive so its
+        // original basename is retained alongside the exact document bytes.
+        input.provider.loadFileRepresentation(forTypeIdentifier: input.identifier) { url, _ in
+            if let url, let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty {
+                let name = input.provider.suggestedName?.isEmpty == false ? input.provider.suggestedName : url.lastPathComponent
+                completion(prepare(data, name: name))
+                return
+            }
+            input.provider.loadDataRepresentation(forTypeIdentifier: input.identifier) { data, _ in
+                completion(prepare(data, name: input.provider.suggestedName))
+            }
+        }
+    }
+
     private func providerInput(_ provider: NSItemProvider) -> ProviderInput? {
         let registered = provider.registeredTypeIdentifiers.compactMap { identifier -> ProviderInput? in
             guard let type = UTType(identifier), type.conforms(to: .data) || type.conforms(to: .content) else { return nil }
             return ProviderInput(provider: provider, type: type, identifier: identifier)
         }
-        return registered.first(where: { $0.type.conforms(to: .image) })
+        return registered.first(where: { $0.type.conforms(to: .pdf) })
+            ?? registered.first(where: { $0.type.conforms(to: .image) })
             ?? registered.first(where: { $0.type.conforms(to: .movie) })
             ?? registered.first
     }
@@ -216,7 +238,15 @@ final class ShareViewController: UIViewController {
         let name = safeFilename(sourceName, fallback: "Vaultlix attachment \(index + 1)", type: type)
         let mime = type.preferredMIMEType ?? (type.conforms(to: .movie) ? "video/mp4" : "application/octet-stream")
         let videoThumb = type.conforms(to: .movie) ? videoThumbnail(data: data, filename: name) : nil
-        return PreparedAttachment(name: name, mime: mime, data: data, imagePreview: nil, videoThumb: videoThumb)
+        var result = PreparedAttachment(name: name, mime: mime, data: data, imagePreview: nil, videoThumb: videoThumb)
+        if type.conforms(to: .pdf), let document = PDFDocument(data: data), let page = document.page(at: 0) {
+            let bounds = page.bounds(for: .cropBox)
+            let scale = min(540 / max(1, bounds.width), 720 / max(1, bounds.height))
+            let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+            result.pdfPreview = page.thumbnail(of: size, for: .cropBox).jpegData(compressionQuality: 0.72)?.base64EncodedString()
+            result.pageCount = document.pageCount
+        }
+        return result
     }
 
     private func videoThumbnail(data: Data, filename: String) -> String? {
@@ -462,9 +492,9 @@ final class ShareViewController: UIViewController {
 
     private func filePayload(_ attachment: PreparedAttachment) -> [String: Any] {
         return ["type": "file", "name": attachment.name, "mime": attachment.mime, "size": attachment.data.count,
-                "data": attachment.data.base64EncodedString(), "pdfPreview": NSNull(),
+                "data": attachment.data.base64EncodedString(), "pdfPreview": attachment.pdfPreview as Any? ?? NSNull(),
                 "videoThumb": attachment.videoThumb as Any? ?? NSNull(), "imagePreview": attachment.imagePreview as Any? ?? NSNull(),
-                "pageCount": 0, "viewOnce": false, "caption": ""]
+                "pageCount": attachment.pageCount, "viewOnce": false, "caption": ""]
     }
 
     private func messagePayloads() -> [[String: Any]] {

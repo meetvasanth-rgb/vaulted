@@ -735,7 +735,7 @@ public class MainActivity extends BridgeActivity {
                 try {
                     String mime = getContentResolver().getType(uri);
                     if (mime == null || !mime.toLowerCase(Locale.ROOT).startsWith("image/")) continue;
-                    byte[] bytes = readSharedImage(uri, 25 * 1024 * 1024);
+                    byte[] bytes = readSharedImage(uri, 50 * 1024 * 1024);
                     if (bytes == null || bytes.length == 0) continue;
                     JSONObject file = new JSONObject();
                     file.put("name", sharedDisplayName(uri, index));

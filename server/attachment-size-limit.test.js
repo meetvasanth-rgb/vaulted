@@ -8,11 +8,11 @@ const client = fs.readFileSync(path.join(root, 'client', 'index.html'), 'utf8');
 const groups = fs.readFileSync(path.join(root, 'client', 'groups.js'), 'utf8');
 const server = fs.readFileSync(path.join(root, 'server', 'index.js'), 'utf8');
 
-test('direct and private-group file attachments allow 25 MB sources', () => {
-  assert.match(client, /const MAX_FILE_SIZE = 25 \* 1024 \* 1024/);
-  assert.match(client, /maximum 25MB/);
-  assert.match(groups, /const MAX_PRIVATE_GROUP_FILE_BYTES = 25 \* 1024 \* 1024/);
-  assert.match(groups, /maximum 25MB/);
+test('direct and private-group file attachments allow 50 MB sources', () => {
+  assert.match(client, /const MAX_FILE_SIZE = 50 \* 1024 \* 1024/);
+  assert.match(client, /maximum 50MB/);
+  assert.match(groups, /const MAX_PRIVATE_GROUP_FILE_BYTES = 50 \* 1024 \* 1024/);
+  assert.match(groups, /maximum 50MB/);
 });
 
 test('encrypted attachment ceilings accommodate double-base64 expansion', () => {

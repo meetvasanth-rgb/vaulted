@@ -13,7 +13,7 @@ test('Android registers Vaultlix for one or many shared images', () => {
   const activity = read('mobile/android/app/src/main/java/com/vaultlix/app/MainActivity.java');
   assert.match(activity, /captureExternalShare\(getIntent\(\)\)/);
   assert.match(activity, /window\.vaultlixReceiveExternalShare/);
-  assert.match(activity, /25 \* 1024 \* 1024/);
+  assert.match(activity, /50 \* 1024 \* 1024/);
 });
 
 test('iOS embeds a photo, video and file Share Extension with the same private app group', () => {

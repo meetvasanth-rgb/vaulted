@@ -6873,7 +6873,7 @@ let accountSyncTimer = null;
 // be generously long, not a safety mechanism in itself.
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
 const QUICK_REACTIONS = ['👍','❤️','😂','😮','😢','🙏'];
-const MAX_FILE_SIZE = 25 * 1024 * 1024; // Original document/photo attachment limit.
+const MAX_FILE_SIZE = 50 * 1024 * 1024; // Per-file document/photo attachment limit.
 const MAX_COMPRESSED_VIDEO_BYTES = 50 * 1024 * 1024; // Per-video ceiling after native compression.
 // Videos get their own, larger source-file ceiling: MAX_FILE_SIZE above stays
 // the limit for what actually goes on the wire, but a source video well
@@ -20804,7 +20804,7 @@ function rememberCallHistoryAlias(record, aliasId) {
 }
 
 // New media albums keep every photo/video as its own encrypted attachment.
-// That preserves the per-item 25 MB ceiling and avoids constructing one very
+// That preserves the per-item 50 MB ceiling and avoids constructing one very
 // large encrypted object in memory. Records sharing albumGroupId are folded
 // back into one display-only album so the chat still behaves like a single
 // WhatsApp-style media bubble.
@@ -25239,6 +25239,7 @@ function renderMessageRecord(room, rec, animate) {
     requestAnimationFrame(() => requestAnimationFrame(() => loadDeferredKlipyGif(gif)));
   }
   renderReactionsForRec(div, rec);
+  if (rec.kind === 'file') queuePdfAttachmentPreview(room, rec, div);
   // A live decrypted image can arrive without the compact preview carried by
   // newer senders. Full chat re-renders already schedule this work, but the
   // one-record live path previously left "" in place
@@ -25593,7 +25594,7 @@ async function openPdfPreview(rec) {
     const raw = atob(rec.base64);
     const bytes = new Uint8Array(raw.length);
     for (let index = 0; index < raw.length; index++) bytes[index] = raw.charCodeAt(index);
-    const task = renderer.getDocument({ data:bytes, isEvalSupported:false });
+    const task = renderer.getDocument(pdfDocumentOptions(bytes));
     const pdf = await task.promise;
     if (!activePdfPreview || activePdfPreview.token !== token) { await pdf.destroy(); return; }
     activePdfPreview.pdf = pdf;
@@ -30411,7 +30412,7 @@ async function sendSelectedFilesToRoom(room, files, options = {}) {
     toast(tooLargeVideos.length === 1 ? `“${tooLargeVideos[0]}” too large — maximum 150MB` : `${tooLargeVideos.length} videos skipped — maximum 150MB each`);
   }
   if (tooLarge.length) {
-    toast(tooLarge.length === 1 ? `“${tooLarge[0]}” too large — maximum 25MB` : `${tooLarge.length} files skipped — maximum 25MB each`);
+    toast(tooLarge.length === 1 ? `“${tooLarge[0]}” too large — maximum 50MB` : `${tooLarge.length} files skipped — maximum 50MB each`);
   }
   if (!valid.length) return;
 
@@ -30725,7 +30726,7 @@ async function sendFileMessage(room, file, base64, isImage, viewOnce, mimeOverri
 
 // Upload every album member as an independent encrypted attachment. This is
 // intentionally sequential: it avoids constructing one huge encrypted object
-// while preserving 25 MB per photo/video instead of imposing 25 MB on the
+// while preserving 50 MB per photo/video instead of imposing 50 MB on the
 // entire selection.
 // albumGroupId is encrypted inside each item and is only used by the two
 // clients to reconstruct one visual album bubble.
@@ -31937,8 +31938,8 @@ function showSendImageOptions(room, items, options = {}) {
 let pdfRendererPromise = null;
 function loadPdfRenderer() {
   if (!pdfRendererPromise) {
-    pdfRendererPromise = import('/vendor/pdf.min.mjs').then(pdfjs => {
-      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.mjs';
+    pdfRendererPromise = import('/vendor/pdf.min.mjs?v=legacy-6.3.289-1').then(pdfjs => {
+      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.mjs?v=legacy-6.3.289-1';
       return pdfjs;
     }).catch(error => {
       pdfRendererPromise = null;
@@ -31946,6 +31947,55 @@ function loadPdfRenderer() {
     });
   }
   return pdfRendererPromise;
+}
+
+function pdfDocumentOptions(bytes) {
+  return { data:bytes, isEvalSupported:false, cMapUrl:'/vendor/pdf/cmaps/', cMapPacked:true,
+    standardFontDataUrl:'/vendor/pdf/standard_fonts/', wasmUrl:'/vendor/pdf/wasm/' };
+}
+
+// Repair PDFs sent by older native share extensions, one visible card at a time.
+// Only already-decrypted local bytes are used; never upload a document to render it.
+const pdfPreviewQueue = new Map();
+const pdfPreviewFailures = new Map();
+let pdfPreviewQueueBusy = false;
+function queuePdfAttachmentPreview(room, rec, row) {
+  if (!rec?.base64 || rec.deleted || rec.pdfPreview || !isPdfAttachment(rec.mime, rec.fileName)) return;
+  const key = room.code + ':' + rec.id;
+  if (Date.now() - (pdfPreviewFailures.get(key) || 0) < 60000) return;
+  pdfPreviewQueue.set(key, { room, rec, row });
+  if (!pdfPreviewQueueBusy) drainPdfAttachmentPreviews();
+}
+async function drainPdfAttachmentPreviews() {
+  if (pdfPreviewQueueBusy) return;
+  pdfPreviewQueueBusy = true;
+  try {
+    while (pdfPreviewQueue.size) {
+      await new Promise(resolve => 'requestIdleCallback' in window
+        ? window.requestIdleCallback(resolve, {timeout:1500}) : setTimeout(resolve, 32));
+      const [key, item] = pdfPreviewQueue.entries().next().value;
+      pdfPreviewQueue.delete(key);
+      const {room, rec, row} = item;
+      if (rec.deleted || !room.messages.includes(rec) || !row.isConnected || rec.pdfPreview) continue;
+      const preview = await createPdfFirstPagePreview(rec.base64);
+      if (!preview) { pdfPreviewFailures.set(key, Date.now()); continue; }
+      if (rec.deleted || !room.messages.includes(rec)) continue;
+      rec.pdfPreview = preview.base64;
+      rec.pageCount = preview.pageCount;
+      scheduleSecureNativeHistoryCache(room, [rec]);
+      if (!row.isConnected) continue;
+      const container = row.querySelector('.msg-pdf-preview');
+      if (container) {
+        const image = document.createElement('img');
+        image.src = safeImageDataUri('image/jpeg', preview.base64);
+        image.alt = 'First page of ' + (rec.fileName || 'PDF');
+        image.draggable = false;
+        container.replaceChildren(image);
+      }
+      const meta = row.querySelector('.msg-pdf-meta');
+      if (meta) meta.textContent = `${preview.pageCount} page${preview.pageCount === 1 ? '' : 's'} · ${formatFileSize(Math.ceil(rec.base64.length * 3 / 4))} · PDF`;
+    }
+  } finally { pdfPreviewQueueBusy = false; }
 }
 
 async function createPdfFirstPagePreview(base64) {
@@ -31959,11 +32009,11 @@ async function createPdfFirstPagePreview(base64) {
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
     // PDF content never leaves this device. isEvalSupported:false also
     // prevents embedded PDF JavaScript from being evaluated by the renderer.
-    documentTask = renderer.getDocument({ data:bytes, isEvalSupported:false });
+    documentTask = renderer.getDocument(pdfDocumentOptions(bytes));
     pdf = await documentTask.promise;
     const page = await pdf.getPage(1);
     const original = page.getViewport({ scale:1 });
-    const viewport = page.getViewport({ scale:Math.min(1.5, 540 / Math.max(1, original.width)) });
+    const viewport = page.getViewport({ scale:Math.min(1.5, 540 / Math.max(1, original.width), 720 / Math.max(1, original.height)) });
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
@@ -31978,8 +32028,7 @@ async function createPdfFirstPagePreview(base64) {
     console.warn('PDF preview could not be created');
     return null;
   } finally {
-    try { await pdf?.destroy(); } catch (e) {}
-    try { documentTask?.destroy(); } catch (e) {}
+    try { if (pdf) await pdf.destroy(); else await documentTask?.destroy(); } catch (e) {}
   }
 }
 

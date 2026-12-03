@@ -27,7 +27,7 @@ function groupMemberLabel(group, accountId) {
   return member?.displayName || (accountId === loadAccountState()?.accountId ? 'You' : 'Member');
 }
 
-const MAX_PRIVATE_GROUP_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_PRIVATE_GROUP_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_PRIVATE_GROUP_ATTACHMENT_BYTES = 96 * 1024 * 1024;
 const PRIVATE_GROUP_AVATAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M15 14.5a4 4 0 0 1 6 3.5v2"/></svg>';
 
@@ -441,7 +441,7 @@ async function handlePrivateGroupFileSelect(event) {
     const isVideo = String(file.type || '').startsWith('video/');
     const isImage = String(file.type || '').startsWith('image/');
     if (isImage && !imageAsDocument) {
-      if (file.size > MAX_PRIVATE_GROUP_FILE_BYTES) { toast(`“${file.name}” is too large — maximum 25MB`); continue; }
+      if (file.size > MAX_PRIVATE_GROUP_FILE_BYTES) { toast(`“${file.name}” is too large — maximum 50MB`); continue; }
       try {
         const compressed = await compressImageFile(file);
         imageItems.push({ file, base64: compressed.base64, mime: compressed.mime, imagePreview: null });
@@ -452,7 +452,7 @@ async function handlePrivateGroupFileSelect(event) {
     let currentVideoController = null;
     try {
       if (file.size > (isVideo ? MAX_VIDEO_SOURCE_BYTES : MAX_PRIVATE_GROUP_FILE_BYTES)) {
-        toast(isVideo ? `“${file.name}” is too large — maximum 150MB` : `“${file.name}” is too large — maximum 25MB`);
+        toast(isVideo ? `“${file.name}” is too large — maximum 150MB` : `“${file.name}” is too large — maximum 50MB`);
         continue;
       }
       let base64, mime = file.type || 'application/octet-stream';

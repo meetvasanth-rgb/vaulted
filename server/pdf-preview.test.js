@@ -12,8 +12,8 @@ const android = fs.readFileSync(path.join(root, 'mobile/android/app/src/main/jav
 const ios = fs.readFileSync(path.join(root, 'mobile/ios/App/App/SceneDelegate.swift'), 'utf8');
 
 test('PDF previews render only on-device and travel inside the encrypted file payload', () => {
-  assert.match(client, /import\('\/vendor\/pdf\.min\.mjs'\)/);
-  assert.match(client, /getDocument\(\{ data:bytes, isEvalSupported:false \}\)/);
+  assert.match(client, /import\('\/vendor\/pdf\.min\.mjs\?v=legacy-6\.3\.289-1'\)/);
+  assert.match(client, /getDocument\(pdfDocumentOptions\(bytes\)\)/);
   assert.match(client, /pdfPreview,[\s\S]{0,100}pageCount:Number\(pageCount\)/);
   assert.match(client, /safeImageDataUri\('image\/jpeg', parsed\.pdfPreview\)/);
   assert.doesNotMatch(client, /cdnjs|unpkg|jsdelivr/);
@@ -21,7 +21,7 @@ test('PDF previews render only on-device and travel inside the encrypted file pa
 
 test('the pinned PDF renderer and worker are served from Vaultlix itself', () => {
   assert.match(server, /url === '\/vendor\/pdf\.min\.mjs'/);
-  assert.match(server, /pdfjs-dist\/build\/pdf\.worker\.min\.mjs/);
+  assert.match(server, /pdfjs-dist\/legacy\/build\/pdf\.worker\.min\.mjs/);
   assert.match(server, /'\.mjs':'text\/javascript'/);
 });
 
@@ -61,4 +61,62 @@ test('PDF preview supports document-only pinch zoom and panning', () => {
   assert.match(client, /pdfPreviewStage\.scrollLeft =/);
   assert.match(client, /pdfPreviewStage\.scrollTop =/);
   assert.match(client, /touchmove'[\s\S]*passive:false/);
+});
+
+const vm = require('node:vm');
+function previewHarness(createPreview) {
+  const start=client.indexOf('const pdfPreviewQueue = new Map();');
+  const end=client.indexOf('async function createPdfFirstPagePreview(',start);
+  const cached=[];
+  const context=vm.createContext({
+    Map,Date,setTimeout,window:{},
+    isPdfAttachment:(mime,name)=>mime==='application/pdf'||/\.pdf$/i.test(name),
+    createPdfFirstPagePreview:createPreview,
+    scheduleSecureNativeHistoryCache:(room,records)=>cached.push(...records),
+    safeImageDataUri:(mime,value)=>'data:'+mime+';base64,'+value,
+    formatFileSize:()=> '1 MB', document:{createElement:()=>({})},
+  });
+  vm.runInContext(client.slice(start,end),context);
+  const rec={id:'pdf',kind:'file',fileName:'Original report.pdf',mime:'application/pdf',base64:'JVBERi0=',pdfPreview:null};
+  const room={code:'local-chat',messages:[rec]};
+  const box={replaceChildren(image){this.image=image;}};
+  const row={isConnected:true,querySelector:selector=>selector==='.msg-pdf-preview'?box:{}};
+  const wait=async()=>{while(vm.runInContext('pdfPreviewQueueBusy',context))await new Promise(resolve=>setTimeout(resolve,5));};
+  return {context,rec,room,row,box,cached,wait};
+}
+test('legacy received PDFs are repaired locally without changing their filename or redrawing the chat',async()=>{
+  let calls=0;
+  const h=previewHarness(async()=>{calls++;return {base64:'preview',pageCount:3};});
+  h.context.queuePdfAttachmentPreview(h.room,h.rec,h.row);
+  h.context.queuePdfAttachmentPreview(h.room,h.rec,h.row);
+  await h.wait();
+  assert.equal(calls,1);
+  assert.equal(h.rec.fileName,'Original report.pdf');
+  assert.equal(h.rec.pdfPreview,'preview');
+  assert.equal(h.rec.pageCount,3);
+  assert.equal(h.cached[0],h.rec);
+  assert.equal(h.box.image.alt,'First page of Original report.pdf');
+});
+test('deleted PDFs and failed renders cannot be repeatedly regenerated or reinserted',async()=>{
+  const h=previewHarness(async()=>{h.rec.deleted=true;return {base64:'preview',pageCount:1};});
+  h.context.queuePdfAttachmentPreview(h.room,h.rec,h.row);
+  await h.wait();
+  assert.equal(h.rec.pdfPreview,null);
+  assert.equal(h.cached.length,0);
+  let failures=0;
+  const f=previewHarness(async()=>{failures++;return null;});
+  f.context.queuePdfAttachmentPreview(f.room,f.rec,f.row);await f.wait();
+  f.context.queuePdfAttachmentPreview(f.room,f.rec,f.row);await f.wait();
+  assert.equal(failures,1);
+});
+test('iOS shares retain file-provider names and encrypt first-page PDF previews',()=>{
+  const share=fs.readFileSync(path.join(root,'mobile/ios/App/VaultlixShare/ShareViewController.swift'),'utf8');
+  assert.match(share,/loadFileRepresentation/);
+  assert.match(share,/url\.lastPathComponent/);
+  assert.match(share,/PDFDocument\(data: data\)/);
+  assert.match(share,/page\.thumbnail\(of: size, for: \.cropBox\)/);
+  assert.match(share,/"pdfPreview": attachment\.pdfPreview/);
+  assert.match(share,/"pageCount": attachment\.pageCount/);
+  assert.match(client,/wasmUrl:'\/vendor\/pdf\/wasm\/'/);
+  assert.match(client,/standardFontDataUrl:'\/vendor\/pdf\/standard_fonts\/'/);
 });

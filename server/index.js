@@ -446,11 +446,11 @@ const RECLAIM_WARNING_WINDOWS = [
 // These were measured against the client's actual code, not guessed. A
 // file/GIF attachment never gets client-side compression (compressImageFile
 // in client/index.html only touches non-GIF images; the generic "File"
-// attach option never compresses anything), so a full MAX_FILE_SIZE (25MB,
+// attach option never compresses anything), so a full MAX_FILE_SIZE (50MB,
 // client/index.html) attachment is a real, legitimate send. That raw file
 // goes through base64 -> JSON-wrap -> AES-GCM encrypt -> base64 AGAIN
-// (encryptMsg in client/index.html), which comes out to about 44.45MB for a
-// 25MB input — a naive "base64 inflates ~33%" estimate (~33.3MB) misses the
+// (encryptMsg in client/index.html), which comes out to about 88.9MB for a
+// 50MB input — a naive "base64 inflates ~33%" estimate (~66.7MB) misses the
 // second base64 layer encryptMsg adds and would reject real attachments. A
 // full 5-minute voice note, measured from this app's actual MediaRecorder
 // default bitrate (~129kbps, no explicit bitrate is ever set), came out far
@@ -3270,13 +3270,15 @@ function serveStatic(req, res) {
   // CDN seeing when a user previews a document and keeps the normal app
   // launch free of the renderer's download cost.
   const vendorFile = url === '/vendor/pdf.min.mjs'
-    ? path.join(__dirname, '../node_modules/pdfjs-dist/build/pdf.min.mjs')
+    ? path.join(__dirname, '../node_modules/pdfjs-dist/legacy/build/pdf.min.mjs')
     : (url === '/vendor/pdf.worker.min.mjs'
-        ? path.join(__dirname, '../node_modules/pdfjs-dist/build/pdf.worker.min.mjs')
+        ? path.join(__dirname, '../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs')
         : null);
-  fs.readFile(vendorFile || path.join(__dirname,'../client',url), (err,data) => {
+  const pdfAsset = /^\/vendor\/pdf\/(cmaps|standard_fonts|wasm)\/([A-Za-z0-9_.-]+\.(?:bcmap|pfb|ttf|wasm|js))$/.exec(url);
+  const pdfAssetFile = pdfAsset ? path.join(__dirname, '../node_modules/pdfjs-dist', pdfAsset[1], pdfAsset[2]) : null;
+  fs.readFile(pdfAssetFile || vendorFile || path.join(__dirname,'../client',url), (err,data) => {
     if (err) {
-      if (vendorFile) { res.writeHead(404); res.end(); return; }
+      if (vendorFile || pdfAssetFile) { res.writeHead(404); res.end(); return; }
       if (!seo.isAppShellRoute(req.url.split('?')[0])) { seo.sendNotFound(req, res); return; }
       sendHtmlShell(req, res, clientShell.html);
       return;
@@ -3289,7 +3291,7 @@ function serveStatic(req, res) {
       sendHtmlShell(req, res, data);
       return;
     }
-    const t={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.ico':'image/x-icon','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp','.mp4':'video/mp4'};
+    const t={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.ico':'image/x-icon','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp','.mp4':'video/mp4','.wasm':'application/wasm','.bcmap':'application/octet-stream','.pfb':'application/octet-stream','.ttf':'font/ttf'};
     // Explicit Content-Length (rather than letting Node fall back to
     // chunked transfer-encoding on HTTP/1.1) matters specifically for
     // og:image — link-preview crawlers (WhatsApp's included) are known to
