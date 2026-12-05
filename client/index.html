@@ -8017,6 +8017,7 @@ function removeRoomFromState(code) {
     if (room.typingInterval) clearInterval(room.typingInterval);
     if (room.waitInterval) clearInterval(room.waitInterval);
     if (room.readAckTimer) clearTimeout(room.readAckTimer);
+    if (room.deliveryAckTimer) clearTimeout(room.deliveryAckTimer);
     clearReadReceiptCatchup(room);
     for (const h of room.msgTimers.values()) clearTimeout(h);
     disconnectSignaling(room);
@@ -11901,15 +11902,39 @@ async function api(path, data = null, options = {}) {
     headers['X-Vaultlix-Account'] = data.accountId;
     headers['X-Vaultlix-Session'] = data.sessionToken;
   }
-  const opts = data
-    ? { method:'POST', headers, body: JSON.stringify(data) }
+  const requestData = path === '/api/poll' && data ? {...data, explicitDeliveryAck:true} : data;
+  const opts = requestData
+    ? { method:'POST', headers, body: JSON.stringify(requestData) }
     : { method:'GET' };
-  if (options.signal) opts.signal = options.signal;
-  const res = await fetch(path, opts);
-  // CDN/proxy errors can occasionally arrive as HTML instead of JSON. Treat
-  // those as a normal API error so callers can apply their retry policy rather
-  // than failing while parsing the response and losing the HTTP status.
-  const responseText = await res.text();
+  const pollController = path === '/api/poll' && !options.signal ? new AbortController() : null;
+  if (options.signal || pollController) opts.signal = options.signal || pollController.signal;
+  let pollTimeout = null;
+  const resetPollTimeout = () => {
+    if (!pollController) return;
+    clearTimeout(pollTimeout);
+    pollTimeout = setTimeout(() => pollController.abort(), 12000);
+  };
+  resetPollTimeout();
+  let res, responseText;
+  try {
+    res = await fetch(path, opts);
+    // A radio handoff must not hold the poll loop forever. Slow responses
+    // remain valid while bytes continue arriving (including legacy media).
+    if (pollController && res.body?.getReader) {
+      const reader = res.body.getReader(), decoder = new TextDecoder();
+      responseText = '';
+      try {
+        for (;;) {
+          const {done,value} = await reader.read();
+          if (done) break;
+          resetPollTimeout();
+          responseText += decoder.decode(value, {stream:true});
+        }
+        responseText += decoder.decode();
+      } finally { reader.releaseLock(); }
+    } else responseText = await res.text();
+  } finally { if (pollTimeout) clearTimeout(pollTimeout); }
+  // Proxies can return HTML instead of JSON; retain the HTTP failure status.
   let body;
   try {
     body = responseText ? JSON.parse(responseText) : {};
@@ -11920,6 +11945,7 @@ async function api(path, data = null, options = {}) {
     };
   }
   if (!res.ok && body && typeof body === 'object') body.status = res.status;
+  if (path === '/api/poll' && res.ok && !body?.error && data?.code) queueReceivedDeliveryAcks(rooms.get(data.code), body.messages);
   if (path === '/api/send' && res.ok && body?.ok && data?.code) historyStoreSent(data, body, rooms.get(data.code));
   return body;
 }
@@ -19977,6 +20003,43 @@ function flushPendingReads(room) {
 // via poll, regardless of whether the recipient had the room open and
 // visible. Tying it to the same moment the read receipt itself goes out
 // means "disappears after being read" actually means read, not delivered.
+// A server writing a poll response is not proof that the phone received it.
+// Acknowledge only after the complete response has reached this device.
+function queueReceivedDeliveryAcks(room, messages) {
+  if (!room || !Array.isArray(messages)) return;
+  room.pendingDeliveryAckIds ||= new Set();
+  for (const message of messages) {
+    if (message.type === 'message' && message.from !== room.token && !message.deliveredAt) room.pendingDeliveryAckIds.add(message.id);
+  }
+  sendPendingDeliveryAcks(room);
+}
+function schedulePendingDeliveryAck(room) {
+  if (room.deliveryAckTimer || !room.pendingDeliveryAckIds?.size || rooms.get(room.code) !== room) return;
+  const delay = Math.min(30000, 1000 * 2 ** Math.min(5, room.deliveryAckAttempts || 0));
+  room.deliveryAckTimer = setTimeout(() => {
+    room.deliveryAckTimer = null;
+    sendPendingDeliveryAcks(room);
+  }, delay);
+}
+async function sendPendingDeliveryAcks(room) {
+  if (!room?.pendingDeliveryAckIds?.size || room.deliveryAckInFlight || rooms.get(room.code) !== room) return;
+  room.deliveryAckInFlight = true;
+  const ids = [...room.pendingDeliveryAckIds].slice(0,32);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const result = await api('/api/mark-delivered', {code:room.code, token:room.token, msgIds:ids}, {signal:controller.signal});
+    if (!result?.ok) throw new Error('Delivery acknowledgement not confirmed');
+    for (const id of ids) room.pendingDeliveryAckIds.delete(id);
+    room.deliveryAckAttempts = 0;
+  } catch (error) { room.deliveryAckAttempts = (room.deliveryAckAttempts || 0) + 1; }
+  finally {
+    clearTimeout(timer);
+    room.deliveryAckInFlight = false;
+    schedulePendingDeliveryAck(room);
+  }
+}
+
 const READ_ACK_RETRY_DELAYS = [700, 1800, 4000, 8000, 15000, 30000];
 const READ_ACK_REQUEST_TIMEOUT_MS = 6000;
 
@@ -20029,8 +20092,16 @@ async function sendPendingReadAcks(room) {
   }
 }
 
+function readyReadConfirmationIds(room, msgIds) {
+  return (msgIds || []).filter(id => {
+    const rec = room?.messages?.find(message => message.id === id);
+    return !rec || !['attachment-loading','attachment-unavailable','blocked'].includes(rec.kind);
+  });
+}
+
 function confirmRead(room, msgIds) {
-  if (!msgIds || !msgIds.length) return;
+  msgIds = readyReadConfirmationIds(room, msgIds);
+  if (!msgIds.length) return;
   if (!room.pendingReadAckIds) room.pendingReadAckIds = new Set();
   for (const id of msgIds) room.pendingReadAckIds.add(id);
   if (typeof sendPendingReadAcks === 'function') sendPendingReadAcks(room);
@@ -23055,7 +23126,13 @@ async function loadAttachmentRecord(room, msgId) {
   }
   room.messages[nowIndex] = restored;
   if (isRoomVisible(room)) replaceRenderedMessage(room, restored);
-  if (restored.kind !== 'attachment-unavailable') scheduleSecureNativeHistoryCache(room, [restored]);
+  if (restored.kind !== 'attachment-unavailable') {
+    scheduleSecureNativeHistoryCache(room, [restored]);
+    if (!restored.isMe && !restored.readAt && restored.kind !== 'blocked') {
+      if (isRoomVisible(room) && isUserActive()) confirmRead(room, [restored.id]);
+      else room.pendingReadIds.push(restored.id);
+    }
+  }
   return restored;
 }
 
@@ -27339,6 +27416,7 @@ function flushRoomOutbox(room) {
 function resumeEncryptedOutboxes() {
   for (const room of rooms.values()) {
     room.outboxRetryAt = 0;
+    sendPendingDeliveryAcks(room);
     clearTimeout(textOutboxTimers.get(room.code));textOutboxTimers.delete(room.code);
     flushRoomOutbox(room);
   }

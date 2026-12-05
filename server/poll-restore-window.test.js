@@ -63,7 +63,7 @@ test('only restore requests opt into repair; ordinary polling keeps its own-send
   const server = fs.readFileSync(require('node:path').join(__dirname,'index.js'),'utf8');
   assert.match(server, /return includeOwn \|\| restoreWindowLimit > 0 \|\| !messageFromToken\(msg, token\)/);
   assert.match(server, /if \(restoreWindowLimit\) newMsgs = repairPollRestoreWindow/);
-  assert.match(server, /if \(msg.type==='message' && !messageFromToken\(msg, token\) && !msg.deliveredAt\)/);
+  assert.match(server, /if \(d.explicitDeliveryAck !== true && msg.type==='message' && !messageFromToken\(msg, token\) && !msg.deliveredAt\)/);
 });
 
 test('real poll restores both directions on reopen without falsely delivering own sends', {timeout:20000}, async t => {

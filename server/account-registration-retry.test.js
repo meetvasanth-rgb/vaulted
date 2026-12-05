@@ -14,7 +14,7 @@ test('account registration safely handles a lost first response', () => {
   assert.match(client, /registrationRetryDelays = \[350, 900, 1800, 3200\]/);
   assert.match(client, /for \(let attempt = 0; attempt < 5; attempt\+\+\)/);
   assert.match(client, /isTransientRegistrationResponse\(result\)/);
-  assert.match(client, /const responseText = await res\.text\(\)/);
+  assert.match(client, /responseText = await res\.text\(\)/);
   assert.match(client, /recordRegistrationDiagnostic\('failed'/);
   assert.match(client, /Registration returned no response/);
   assert.match(client, /\[account-register\]/);

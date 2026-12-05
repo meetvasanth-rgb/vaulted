@@ -70,8 +70,14 @@ test('lost send responses retry once and receipt probes repair old acknowledgeme
   const repeated = await post(base,'/api/send',request);
   assert.equal(repeated.ok,true);assert.equal(repeated.duplicate,true);assert.equal(repeated.seq,accepted.seq);
   assert.equal(repeated.deliveredAt,null,'a sender reopening must not fake delivery');
-  const received = await post(base,'/api/poll',{code:created.code,token:peer.token,lastSeq:0,full:1});
+  const received = await post(base,'/api/poll',{code:created.code,token:peer.token,lastSeq:0,full:1,explicitDeliveryAck:true});
   assert.equal(received.messages.filter(message=>message.id===request.msgId).length,1);
+  const beforeDeviceAck = await post(base,'/api/send',request);
+  assert.equal(beforeDeviceAck.deliveredAt,null,'writing the recipient poll response is not device acknowledgement');
+  await post(base,'/api/mark-delivered',{...auth,msgIds:[request.msgId]});
+  assert.equal((await post(base,'/api/send',request)).deliveredAt,null,'a sender cannot acknowledge their own delivery');
+  await post(base,'/api/mark-delivered',{code:created.code,token:peer.token,msgIds:[request.msgId]});
+  assert.ok((await post(base,'/api/send',request)).deliveredAt);
   await post(base,'/api/read',{code:created.code,token:peer.token,msgIds:[request.msgId]});
   const acknowledged = await post(base,'/api/send',request);
   assert.ok(acknowledged.deliveredAt);assert.ok(acknowledged.readAt);

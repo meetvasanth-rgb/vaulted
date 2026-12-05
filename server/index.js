@@ -6590,7 +6590,7 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
     let deliveredChanged = false;
     const deliveredMessageIds = [];
     for (const msg of newMsgs) {
-      if (msg.type==='message' && !messageFromToken(msg, token) && !msg.deliveredAt) {
+      if (d.explicitDeliveryAck !== true && msg.type==='message' && !messageFromToken(msg, token) && !msg.deliveredAt) {
         msg.deliveredAt = Date.now(); deliveredChanged = true; deliveredMessageIds.push(msg.id);
       }
     }
@@ -6688,12 +6688,13 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
   if (path==='/api/mark-delivered' && method==='POST') {
     const room = await ensureConversationLoaded(d.code);
     if (!room || !room.members.has(d.token)) return resErr(res,'Not in conversation.',403);
-    const msg = room.msgs.find(mm => mm.id === d.msgId);
-    if (msg && msg.type === 'message' && !msg.deliveredAt) {
-      msg.deliveredAt = Date.now();
-      if (postgresEnabled) await postgresStore.markMessagesDelivered(d.code, [msg.id], msg.deliveredAt, room.dbClient || null);
-      publishInboxRoom(d.code, 'receipt', { excludeToken:d.token });
-    }
+    const requested = pendingReceiptIdSet(Array.isArray(d.msgIds) ? d.msgIds : [d.msgId]);
+    const changed = room.msgs.filter(msg => requested.has(msg.id) && msg.type === 'message'
+      && !msg.deleted && !messageFromToken(msg, d.token) && !msg.deliveredAt);
+    const now = Date.now();
+    if (postgresEnabled && changed.length) await postgresStore.markMessagesDelivered(d.code, changed.map(msg => msg.id), now, room.dbClient || null);
+    for (const msg of changed) msg.deliveredAt = now;
+    if (changed.length) publishInboxRoom(d.code, 'receipt', { excludeToken:d.token });
     return res200(res, { ok: true });
   }
 
