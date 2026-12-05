@@ -27299,8 +27299,15 @@ function flushRoomOutbox(room) {
       const timeout = setTimeout(() => controller.abort(), 15000);
       try {
         const response = await api('/api/send', {code:room.code, token:room.token, content:item.content, msgId:item.msgId, ...item.options}, {signal:controller.signal});
-        if (!response?.ok || !response.seq) throw new Error('Send not acknowledged');
         if (rooms.get(room.code) !== room || textOutboxKey() !== accountKey) return;
+        if (response?.ok && response.deleted) {
+          room.deleteLedger.set(item.msgId, Date.now());
+          persistDeleteLedger(room);
+          removeMessageRecord(room, item.msgId);
+          removeQueuedSend(room.code, item.msgId);
+          continue;
+        }
+        if (!response?.ok || !response.seq) throw new Error('Send not acknowledged');
         if (cacheRecordErased(room.code, item.msgId)) { removeQueuedSend(room.code, item.msgId); continue; }
         rec = room.messages.find(message => message.id === item.msgId) || rec;
         rec.sendState = 'sent';rec.pending = false;rec.serverSeq = Number(response.seq);

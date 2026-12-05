@@ -7,7 +7,7 @@ const source = fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8
 const outbox = source.slice(source.indexOf('const TEXT_OUTBOX_PREFIX'),source.indexOf('// ── SEND MESSAGE ─'));
 function harness({storage=new Map(),send=async()=>({ok:true,seq:5}),quota=false}={}) {
   const requests=[],timers=[],ticks=new Map(),cached=[];
-  const room={code:'r',token:'sender',sharedKey:{},lastKnownPeerPubKey:'peer-key',messages:[],seenMsgIds:new Set()};
+  const room={code:'r',token:'sender',sharedKey:{},lastKnownPeerPubKey:'peer-key',messages:[],seenMsgIds:new Set(),deleteLedger:new Map()};
   const context=vm.createContext({Map,Set,JSON,Error,Number,Math,Date,Promise,AbortController,ENCRYPTED_ATTACHMENT_PREFIX:'obj:v1:',
     localStorage:{getItem:k=>storage.get(k)||null,setItem(k,v){if(quota)throw new Error('Quota');storage.set(k,v);},removeItem:k=>storage.delete(k)},
     loadAccountState:()=>({accountId:'account'}),rooms:new Map([['r',room]]),cacheRecordErased:()=>false,
@@ -16,7 +16,7 @@ function harness({storage=new Map(),send=async()=>({ok:true,seq:5}),quota=false}
     document:{getElementById:id=>ticks.get(id)||null,addEventListener(){}},window:{addEventListener(){}},
     secureNativeCachedRecords:new WeakSet(),secureNativeStoreMessage:(_,rec)=>cached.push({...rec}),
     renderChatBody(){},queueAttachmentLoad(){},isRoomVisible:()=>true,recordActivationEvent(){},scheduleReadReceiptCatchup(){},handleReadReceipts(){},
-    getActiveRoom:()=>room,
+    getActiveRoom:()=>room,persistDeleteLedger(){},removeMessageRecord:(r,id)=>{r.messages=r.messages.filter(rec=>rec.id!==id);},
     setTimeout(fn,ms){const timer={fn,ms};timers.push(timer);return timer;},clearTimeout(){},
   });
   vm.runInContext(outbox,context);
@@ -110,4 +110,32 @@ test('deleting a message during asynchronous outbox restoration cannot resurrect
   h.context.removeQueuedSend(h.room.code,'delete-during-restore');erased=true;
   complete({id:'delete-during-restore',kind:'text',content:'local only'});
   await job;assert.equal(h.requests.length,0);assert.equal(h.room.messages.length,0);
+});
+test('durable send lookup retains original receipts and treats expiry/deletion as terminal',async()=>{
+  const {PostgresStore}=require('./postgres');
+  const calls=[];let row={sender_token_hash:'hashed-sender',sequence:'4',created_at:'10',expires_at:null,delivered_at:'20',read_at:'30',delete_timer_seconds:1800};
+  let deleted=false;
+  const pool={query:async(sql,args)=>{calls.push([sql,args]);return {rows:/FROM encrypted_messages/.test(sql)?(row?[row]:[]):(deleted?[{message_id:'one'}]:[])};}};
+  const store=new PostgresStore('',{pool});
+  let status=await store.encryptedSendStatus('r','one',100);
+  assert.equal(status.seq,4);assert.equal(status.readAt,30);assert.equal(status.deleted,false);
+  row.expires_at='50';status=await store.encryptedSendStatus('r','one',100);assert.equal(status.deleted,true);
+  row=null;deleted=true;status=await store.encryptedSendStatus('r','one',100);assert.equal(status.deleted,true);
+  deleted=false;assert.equal(await store.encryptedSendStatus('r','new',100),null);
+  assert.ok(calls.every(([sql])=>!sql.includes('ciphertext')),'idempotency needs no message contents');
+});
+test('old exact-ID receipt repair is bounded, sender-scoped and reads no message content',async()=>{
+  const {PostgresStore}=require('./postgres');let query;
+  const store=new PostgresStore('',{pool:{query:async(sql,args)=>{query={sql,args};return {rows:[{message_id:'old',sequence:'2',delivered_at:'10',read_at:'20',delete_timer_seconds:0}]};}}});
+  const receipts=await store.deliveryReceiptsByIds('r','secret-token',Array.from({length:60},(_,n)=>'m'+n),100);
+  assert.equal(query.args[1].length,32);assert.notEqual(query.args[2],'secret-token');
+  assert.match(query.sql,/m.sender_token_hash=\$3/);assert.match(query.sql,/m.expires_at>\$4/);
+  assert.doesNotMatch(query.sql,/ciphertext/);assert.equal(receipts[0].readAt,20);
+});
+test('a deleted/expired server result clears its queued retry instead of recreating the message',async()=>{
+  const h=harness({send:async()=>({ok:true,deleted:true})});
+  h.context.queueEncryptedSend(h.room,'expired','v2:old-ciphertext',100);
+  await h.context.flushRoomOutbox(h.room);
+  assert.equal(h.context.readTextOutbox().length,0);assert.equal(h.room.messages.length,0);
+  assert.ok(h.room.deleteLedger.has('expired'));
 });

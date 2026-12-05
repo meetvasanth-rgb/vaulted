@@ -1089,6 +1089,40 @@ class PostgresStore {
     if (this.enabled) await client.query('DELETE FROM encrypted_status_media WHERE media_id=$1', [mediaId]);
   }
 
+  // Idempotency survives the bounded in-memory history window. A retry must
+  // not recreate an expired/deleted message or re-claim an attached upload.
+  async deliveryReceiptsByIds(conversationId, token, messageIds, now = Date.now(), client = this.pool) {
+    if (!this.enabled) return [];
+    const ids = [...new Set(messageIds || [])].filter(id => typeof id === 'string' && id.length <= 96).slice(0,32);
+    if (!ids.length) return [];
+    const {rows} = await client.query(`SELECT m.message_id,m.sequence,m.delete_timer_seconds,r.delivered_at,r.read_at
+      FROM encrypted_messages m JOIN message_receipts r
+        ON r.conversation_id=m.conversation_id AND r.message_id=m.message_id
+      WHERE m.conversation_id=$1 AND m.message_id=ANY($2::text[]) AND m.sender_token_hash=$3
+        AND (m.expires_at IS NULL OR m.expires_at>$4) AND (r.delivered_at IS NOT NULL OR r.read_at IS NOT NULL)`,
+      [conversationId, ids, tokenHash(token), now]);
+    return rows.map(row => ({msgId:row.message_id, seq:Number(row.sequence),
+      deliveredAt:row.delivered_at == null ? null : Number(row.delivered_at),
+      readAt:row.read_at == null ? null : Number(row.read_at), deleteTimerSeconds:Number(row.delete_timer_seconds) || 0}));
+  }
+
+  async encryptedSendStatus(conversationId, messageId, now = Date.now(), client = this.pool) {
+    if (!this.enabled) return null;
+    const {rows} = await client.query(`SELECT m.message_id,m.sender_token_hash,m.sequence,m.created_at,
+      m.expires_at,m.delete_timer_seconds,r.delivered_at,r.read_at
+      FROM encrypted_messages m LEFT JOIN message_receipts r
+        ON r.conversation_id=m.conversation_id AND r.message_id=m.message_id
+      WHERE m.conversation_id=$1 AND m.message_id=$2`, [conversationId, messageId]);
+    const row = rows[0];
+    if (row) return {msgId:messageId, senderTokenHash:row.sender_token_hash, seq:Number(row.sequence),
+      ts:Number(row.created_at), deleted:row.expires_at != null && Number(row.expires_at) <= now,
+      deliveredAt:row.delivered_at == null ? null : Number(row.delivered_at),
+      readAt:row.read_at == null ? null : Number(row.read_at), deleteTimerSeconds:Number(row.delete_timer_seconds) || 0};
+    const tombstone = await client.query(`SELECT message_id FROM deletion_tombstones
+      WHERE conversation_id=$1 AND message_id=$2 AND expires_at>$3`, [conversationId, messageId, now]);
+    return tombstone.rows.length ? {msgId:messageId, deleted:true} : null;
+  }
+
   async appendEncryptedMessage(conversationId, token, message, transactionClient = null) {
     if (!this.enabled) return;
     const senderTokenHash = tokenHash(token);

@@ -6071,6 +6071,15 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
         ts:existingMessage.ts, deliveredAt:existingMessage.deliveredAt, readAt:existingMessage.readAt,
         deleteTimerSeconds:messageDeleteTimer(room, existingMessage)});
     }
+    if (postgresEnabled) {
+      const prior = await postgresStore.encryptedSendStatus(d.code, msgId, Date.now(), room.dbClient || postgresStore.pool);
+      if (prior) {
+        if (prior.senderTokenHash && !sameConversationToken(prior.senderTokenHash, d.token) && !msgId.startsWith('call-event-')) {
+          return resErr(res, 'Message identifier conflict.', 409);
+        }
+        return res200(res, {ok:true, duplicate:true, ...prior, senderTokenHash:undefined});
+      }
+    }
     let messageContent = d.content;
     if (attachmentId) {
       if (!objectStorageEnabled || !postgresEnabled || !clientMsgId) return resErr(res,'Encrypted attachment storage is unavailable.',503);
@@ -6601,6 +6610,14 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
         readReceipts.push({ msgId: msg.id, seq: msg.seq, deliveredAt: msg.deliveredAt, readAt: msg.readAt || null, deleteTimerSeconds:messageDeleteTimer(room, msg) });
         if (msg.readAt && !hasReadReceiptCursor) msg.readReported = true;
       }
+    }
+
+    // Exact-ID repair also covers messages older than the in-memory window.
+    // Read only acknowledged metadata for this sender, never message bodies.
+    if (postgresEnabled && pendingReceiptIds.size) {
+      const missing = [...pendingReceiptIds].filter(id => !readReceipts.some(receipt => receipt.msgId === id));
+      if (missing.length) readReceipts.push(...await postgresStore.deliveryReceiptsByIds(
+        roomCode, token, missing, Date.now(), room.dbClient || postgresStore.pool));
     }
 
     // Reaction updates — same seq-based sync pattern as read receipts, but its own
