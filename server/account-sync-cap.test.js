@@ -17,7 +17,7 @@ test('large account bundles are available only to a pre-authenticated account se
 });
 
 test('the account sync client authenticates before sending its encrypted body', () => {
-  const apiStart = client.indexOf('async function api(path, data = null)');
+  const apiStart = client.indexOf('async function api(path, data = null, options = {})');
   const apiEnd = client.indexOf('const ENCRYPTED_ATTACHMENT_PREFIX', apiStart);
   const api = client.slice(apiStart, apiEnd);
   assert.match(api, /path === '\/api\/account\/sync' \|\| path === '\/api\/account\/recovery-code'/);

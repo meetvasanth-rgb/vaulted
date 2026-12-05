@@ -189,7 +189,7 @@ test('failed attachments are retried when the connection returns, the app resume
   assert.match(client, /window\.addEventListener\('online', \(\) => retryTransientAttachments\(getActiveRoom\(\)\)\);/);
   assert.match(client, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) retryTransientAttachments\(getActiveRoom\(\)\); \}\);/);
   assert.match(client, /renderChatBody\(room\);\s*\n\s*retryTransientAttachments\(room\);/);
-  assert.match(client, /const ATTACHMENT_AUTO_RETRIES = 3;/);
+  assert.match(client, /if \(Number\(rec.retryAfter\) > Date.now\(\)\) continue;/);
 });
 
 test('our own sent attachments are cached on upload, and deleting a message deletes its cached copy', () => {

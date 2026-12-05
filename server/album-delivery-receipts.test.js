@@ -35,13 +35,19 @@ test('album becomes read only after every member is read and stale delivery cann
   context.handleReadReceipts(room,[{msgId:'first',deliveredAt:10}]);
   assert.equal(classes.has('read'),true);
 });
-test('only submitted, own, unconfirmed messages are probed and probe batches are bounded',()=>{
+test('receipt probes include delivery and read gaps, exclude unsent messages, and rotate bounded batches',()=>{
   const {context,room}=fixture();
-  room.messages.push({id:'uploading',isMe:true,pending:true},{id:'peer',isMe:false},{id:'confirmed',isMe:true,receiptState:'delivered'});
-  assert.deepEqual(Array.from(context.pendingDeliveryReceiptIds(room)),['first','second']);
-  assert.deepEqual(Array.from(context.pendingDeliveryReceiptIds(room,1)),['first']);
-  room.messages[0].receiptState='delivered';
-  assert.deepEqual(Array.from(context.pendingDeliveryReceiptIds(room)),['second']);
+  room.messages.push({id:'uploading',isMe:true,pending:true},{id:'queued',isMe:true,sendState:'queued'},
+    {id:'peer',isMe:false},{id:'confirmed',isMe:true,receiptState:'delivered'},{id:'read',isMe:true,receiptState:'read'});
+  assert.deepEqual(Array.from(context.pendingDeliveryReceiptIds(room)),['first','second','confirmed']);
+  assert.equal(context.pendingDeliveryReceiptIds(room,1).length,1);
+  room.messages=Array.from({length:70},(_,index)=>({id:'m'+index,isMe:true,receiptState:index%2?'delivered':null}));
+  const probed=new Set();
+  for(let n=0;n<3;n++) {
+    const batch=context.pendingDeliveryReceiptIds(room,32);assert.ok(batch.length<=32);
+    for(const id of batch)probed.add(id);
+  }
+  assert.equal(probed.size,70,'an old missing receipt cannot starve newer receipts');
 });
 
 test('server receipt repair ids reject malformed input and stay bounded for polls and inbox sync',()=>{

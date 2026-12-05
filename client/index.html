@@ -5737,6 +5737,7 @@ window.addEventListener('vaultlix:secure-messages', event => {
 });
 
 function nativeMessageCacheEligible(room, rec) {
+  if (rec?.sendState === 'queued') return false;
   // Disappearing messages must never acquire a second, native plaintext-derived
   // cache record. Their encrypted transport envelope remains sufficient until
   // expiry, and avoiding the native record removes the app-suspension recovery
@@ -6299,7 +6300,18 @@ function historyStorePut(code, messages) {
     if (msg && !cacheRecordErased(code, msg.id)) rows.push({ code, id:msg.id, seq:msg.seq, msg });
   }
   if (!rows.length) return Promise.resolve(false);
-  return historyTransaction('readwrite', store => { for (const row of rows) if (!cacheRecordErased(code, row.id)) store.put(row); }).catch(() => null);
+  return historyTransaction('readwrite', store => {
+    for (const row of rows) {
+      const request = store.get([code, row.id]);
+      request.onsuccess = () => {
+        if (cacheRecordErased(code, row.id)) return;
+        const previous = request.result?.msg;
+        row.msg.deliveredAt = previous?.deliveredAt || row.msg.deliveredAt;
+        row.msg.readAt = previous?.readAt || row.msg.readAt;
+        store.put(row);
+      };
+    }
+  }).catch(() => null);
 }
 
 // A page of stored envelopes for a conversation, oldest first: the newest
@@ -6360,6 +6372,11 @@ function historyStoreClearRoom(code) {
 }
 
 function historyStoreWipeAll() {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('vaultlix_encrypted_outbox_v1:')) localStorage.removeItem(key);
+    }
+  } catch (error) {}
   try {
     historyDbPromise?.then(db => db?.close()).catch(() => {});
     historyDbPromise = null;
@@ -6585,10 +6602,10 @@ function requestPersistentStorage() {
 // Our own sends never come back through an incremental poll, so keep them when
 // the server acknowledges them.
 function historyStoreSent(request, response, room) {
-  if (!room || !request?.content || !response?.seq || response.duplicate) return;
+  if (!room || !request?.content || !response?.seq) return;
   historyStorePut(room.code, [{ id:response.msgId || request.msgId, seq:response.seq, type:'message', from:request.token,
-    name:room.myName || null, content:request.content, viewOnce:!!request.viewOnce, deleteTimerSeconds:room.deleteTimerSeconds || 0,
-    ts:Date.now() }]);
+    name:room.myName || null, content:request.content, viewOnce:!!request.viewOnce, deleteTimerSeconds:Number(response.deleteTimerSeconds ?? room.deleteTimerSeconds) || 0,
+    ts:Number(response.ts) || Date.now(), deliveredAt:response.deliveredAt || null, readAt:response.readAt || null }]);
 }
 scheduleAndroidSystemInsetSync();
 window.addEventListener('load',scheduleAndroidSystemInsetSync,{once:true});
@@ -7992,6 +8009,8 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 function removeRoomFromState(code) {
+  try { writeTextOutbox(readTextOutbox().filter(item => item.code !== code)); } catch (e) {}
+  clearTimeout(textOutboxTimers.get(code));textOutboxTimers.delete(code);
   const room = rooms.get(code);
   if (room) {
     if (room.pollInterval) clearInterval(room.pollInterval);
@@ -11872,7 +11891,7 @@ function showRenameRoomPanel() {
 }
 
 // ── API HELPER ──────────────────────────────────────────────────────────
-async function api(path, data = null) {
+async function api(path, data = null, options = {}) {
   const headers = { 'Content-Type':'application/json' };
   // Account bundles can grow as conversations and encrypted device ledgers
   // accumulate. Supplying the existing account session in headers lets the
@@ -11885,6 +11904,7 @@ async function api(path, data = null) {
   const opts = data
     ? { method:'POST', headers, body: JSON.stringify(data) }
     : { method:'GET' };
+  if (options.signal) opts.signal = options.signal;
   const res = await fetch(path, opts);
   // CDN/proxy errors can occasionally arrive as HTML instead of JSON. Treat
   // those as a normal API error so callers can apply their retry policy rather
@@ -18446,6 +18466,7 @@ function clearReplacedAccountLocally(accountId, reload = true) {
   return true;
 }
 async function signOutAnonymousAccount() {
+  if (readTextOutbox().length) { toast('Messages are waiting to send. Connect before signing out.'); return; }
   const state = loadAccountState(); if (!state) return;
   if (!confirm('Sign out on this device? Conversations belonging to this identity will be removed from this device and restored after you sign in again.')) return;
   let backupResult = { ok:false, reason:'unexpected' };
@@ -20848,6 +20869,7 @@ function mediaAlbumRecord(records, albumGroupId) {
     kind:'album',
     viewOnce:false,
     pending:members.some(record => record.pending || record.kind === 'attachment-loading'),
+    sendState:members.some(record => record.sendState === 'queued') ? 'queued' : 'sent',
     caption:'',
     receiptState:members.every(record => record.receiptState === 'read') ? 'read'
       : members.every(record => record.receiptState === 'delivered' || record.receiptState === 'read') ? 'delivered' : null,
@@ -22911,9 +22933,8 @@ function scheduleMessageImagePreviews(body, room) {
 // ── ON-DEMAND ATTACHMENTS ────────────────────────────────────────────────
 // Placeholders load as they come into view, two at a time, newest first (what
 // the reader is looking at). A failed one shows why and is retried when the
-// connection returns or the app is reopened, a few times at most.
+// connection returns, with backoff while this conversation is visible.
 const ATTACHMENT_LOAD_CONCURRENCY = 2;
-const ATTACHMENT_AUTO_RETRIES = 3;
 const attachmentLoadQueue = [];
 const attachmentLoadKeys = new Set();
 let attachmentLoadsRunning = 0;
@@ -22996,6 +23017,7 @@ async function loadAttachmentRecord(room, msgId) {
   const hasEncryptedNativePreview = current?.nativeMediaPreview && (
     (current.kind === 'file' && !current.base64 && (current.isImage || String(current.mime || '').startsWith('video/')))
     || (current.kind === 'album' && Array.isArray(current.images)));
+  if (current?.sendState === 'queued') return null;
   if (!current || (!['attachment-loading', 'attachment-unavailable'].includes(current.kind) && !hasEncryptedNativePreview)
       || !current.encryptedAttachmentRef || current.attachmentRetrying) return null;
   current.attachmentRetrying = true;
@@ -23027,7 +23049,10 @@ async function loadAttachmentRecord(room, msgId) {
   restored.albumCount = Number.isInteger(restored.albumCount) ? restored.albumCount : current.albumCount;
   restored.deleteAt = current.deleteAt;
   restored.timerStarted = current.timerStarted;
-  if (restored.kind === 'attachment-unavailable') restored.autoRetries = current.autoRetries || 0;
+  if (restored.kind === 'attachment-unavailable') {
+    restored.autoRetries = current.autoRetries || 0;
+    restored.retryAfter = Date.now() + Math.min(120000, 5000 * 2 ** Math.min(5, restored.autoRetries));
+  }
   room.messages[nowIndex] = restored;
   if (isRoomVisible(room)) replaceRenderedMessage(room, restored);
   if (restored.kind !== 'attachment-unavailable') scheduleSecureNativeHistoryCache(room, [restored]);
@@ -23127,7 +23152,7 @@ function retryTransientAttachments(room) {
   if (!room) return;
   for (const rec of room.messages) {
     if (rec.kind !== 'attachment-unavailable' || !ATTACHMENT_TRANSIENT_REASONS.has(rec.unavailableReason)) continue;
-    if ((rec.autoRetries || 0) >= ATTACHMENT_AUTO_RETRIES) continue;
+    if (Number(rec.retryAfter) > Date.now()) continue;
     rec.autoRetries = (rec.autoRetries || 0) + 1;
     queueAttachmentLoad(room, rec.id);
   }
@@ -24344,8 +24369,10 @@ async function sendForwardedText(room, text) {
   const sentAt = now.getTime();
   const time = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
   const msgId = newMsgId();
+  try { queueEncryptedSend(room, msgId, encrypted, sentAt); }
+  catch (error) { toast('Could not save message safely — message not sent'); return false; }
   const rec = {
-    id: msgId, kind: 'text', isMe: true, name: room.myName, time, ts: sentAt, content: text,
+    id: msgId, kind: 'text', sendState:'queued', isMe: true, name: room.myName, time, ts: sentAt, content: text,
     replyData: null, jumbo: isSingleEmoji(text),
     receiptState: null, timerStarted: false, reactionMine: null, reactionTheirs: null, deleteAt: null,
   };
@@ -24353,15 +24380,9 @@ async function sendForwardedText(room, text) {
   room.lastMessageAt = sentAt;
   if (room.code === activeRoomCode) renderMessageRecord(room, rec, true);
   else secureNativeStoreMessage(room, rec);
-  try {
-    const result = await api('/api/send', { code: room.code, token: room.token, content: encrypted, msgId });
-    if (result?.error) throw new Error(result.error);
-    recordActivationEvent('first_message');
-    return true;
-  } catch (e) {
-    toast('Failed to send message');
-    return false;
-  }
+  room.seenMsgIds.add(msgId);
+  flushRoomOutbox(room);
+  return true;
 }
 
 async function forwardAttachmentToRoom(target, rec) {
@@ -25118,7 +25139,7 @@ function renderMessageRecord(room, rec, animate) {
   if (Number(rec.ts) > 0) div.dataset.ts = String(Number(rec.ts));
 
   const receiptHtml = rec.isMe && !rec.pending
-    ? `<span class="msg-receipt${rec.receiptState === 'delivered' ? ' delivered' : ''}${rec.receiptState === 'read' ? ' read' : ''}" id="receipt-${rec.id}">${rec.receiptState ? '✓✓' : '✓'}</span>`
+    ? `<span class="msg-receipt${rec.receiptState === 'delivered' ? ' delivered' : ''}${rec.receiptState === 'read' ? ' read' : ''}" id="receipt-${rec.id}" onclick="retryQueuedText('${rec.id}')" title="${rec.sendState === 'queued' ? 'Waiting to send — tap to retry' : 'Sent'}">${rec.receiptState ? '✓✓' : rec.sendState === 'queued' ? '◷' : '✓'}</span>`
     : '';
 
   let contentHtml;
@@ -25312,9 +25333,14 @@ function clearReadReceiptCatchup(room) {
 // Probe exact unconfirmed ids as well as sequence cursors. Delivery can arrive
 // out of order after a push wake-up or a slow media upload.
 function pendingDeliveryReceiptIds(room, limit = 32) {
-  return (room?.messages || []).filter(message => message.isMe && !message.pending
-    && !message.receiptState && typeof message.id === 'string'
-    && message.id.length <= 96).slice(0, limit).map(message => message.id);
+  const candidates = (room?.messages || []).filter(message => message.isMe && !message.pending
+    && message.sendState !== 'queued' && message.receiptState !== 'read' && typeof message.id === 'string'
+    && message.id.length <= 96);
+  if (!candidates.length || limit <= 0) return [];
+  const start = (Number(room.receiptProbeOffset) || 0) % candidates.length;
+  const result = Array.from({length:Math.min(limit, candidates.length)}, (_,index) => candidates[(start + index) % candidates.length].id);
+  room.receiptProbeOffset = (start + result.length) % candidates.length;
+  return result;
 }
 
 function scheduleReadReceiptCatchup(room) {
@@ -25381,7 +25407,7 @@ function handleReadReceipts(room, receipts) {
     const album = mediaAlbumRecord(room.messages, albumGroupId);
     const el = album && document.getElementById(`receipt-${album.id}`);
     if (!el) continue;
-    el.textContent = album.receiptState ? '✓✓' : '✓';
+    el.textContent = album.receiptState ? '✓✓' : album.sendState === 'queued' ? '◷' : '✓';
     el.classList.toggle('delivered', album.receiptState === 'delivered');
     el.classList.toggle('read', album.receiptState === 'read');
   }
@@ -25432,6 +25458,7 @@ function startReceiveDeleteTimer(room, msgId, seconds) {
 
 function eraseExpiredMessageCopies(room, msgId, record = null) {
   if (!room?.code || !msgId) return;
+  try { removeQueuedSend(room.code, msgId); } catch (e) {}
   cancelSecureNativeCacheWrite(room.code, msgId, record);
   scrubMessageRecord(record);
   // Journal and begin native key destruction before dropping the application's
@@ -26449,6 +26476,7 @@ async function restoreLocalHistory(room) {
   } catch (error) {
     console.warn('Local history could not be restored', error?.message);
   }
+  flushRoomOutbox(room);
   scheduleRoomPreviewBackfill(room);
   return [...stored, ...nativeRecords];
 }
@@ -26903,6 +26931,8 @@ async function doPoll(room) {
   if (room.isPollRunning) { room.pollAfterHistoryRestore = true; return; }
   room.isPollRunning = true;
   try {
+    flushRoomOutbox(room);
+    if (isRoomVisible(room) && !document.hidden) retryTransientAttachments(room);
     const data = await api('/api/poll', { code: room.code, token: room.token, lastSeq: room.lastSeq, lastReceiptSeq: room.lastReceiptSeq, lastReadReceiptSeq: room.lastReadReceiptSeq, lastReactionSeq: room.lastReactionSeq, lastDeletionSeq: room.lastDeletionSeq, pendingReceiptIds:pendingDeliveryReceiptIds(room) });
 
     if (data.roomGone) {
@@ -27185,6 +27215,130 @@ async function doPoll(room) {
   }
 }
 
+// Persist ciphertext before clearing a draft. A network failure never owns the
+// only copy of a message, and retries always reuse its original message ID.
+const TEXT_OUTBOX_PREFIX = 'vaultlix_encrypted_outbox_v1:';
+const textOutboxJobs = new Map();
+const textOutboxTimers = new Map();
+function textOutboxKey() {
+  const accountId = loadAccountState()?.accountId;
+  return accountId ? TEXT_OUTBOX_PREFIX + accountId : null;
+}
+function readTextOutbox() {
+  const key = textOutboxKey();
+  if (!key) return [];
+  const value = JSON.parse(localStorage.getItem(key) || '[]');
+  if (!Array.isArray(value)) throw new Error('Invalid encrypted outbox');
+  return value;
+}
+function writeTextOutbox(items) {
+  const key = textOutboxKey();
+  if (!key) throw new Error('Sign in before sending');
+  if (items.length) localStorage.setItem(key, JSON.stringify(items));
+  else localStorage.removeItem(key);
+}
+function queueEncryptedSend(room, msgId, content, ts, options = {}) {
+  if (!/^(v2:|v:|obj:v1:)/.test(content)) throw new Error('Encrypted message required');
+  const items = readTextOutbox();
+  if (!items.some(item => item.code === room.code && item.msgId === msgId)) {
+    items.push({code:room.code, msgId, content, ts, peerPubKey:room.lastKnownPeerPubKey || null, options});
+    writeTextOutbox(items);
+  }
+}
+function removeQueuedSend(code, msgId) {
+  writeTextOutbox(readTextOutbox().filter(item => item.code !== code || item.msgId !== msgId));
+}
+function paintQueuedSend(room, rec) {
+  rec = (rec.albumGroupId && mediaAlbumRecord(room.messages, rec.albumGroupId)) || rec;
+  const el = document.getElementById(`receipt-${rec.id}`);
+  if (el) {
+    el.textContent = rec.receiptState ? '✓✓' : rec.sendState === 'queued' ? '◷' : '✓';
+    el.title = rec.sendState === 'queued' ? 'Waiting to send — tap to retry' : 'Sent';
+  }
+}
+function retryQueuedText(msgId) {
+  const room = getActiveRoom();
+  if (!room?.messages.some(rec => rec.id === msgId && rec.sendState === 'queued')) return;
+  clearTimeout(textOutboxTimers.get(room.code));textOutboxTimers.delete(room.code);
+  room.outboxRetryAt = 0;
+  flushRoomOutbox(room);
+}
+function flushRoomOutbox(room) {
+  if (!room?.sharedKey || rooms.get(room.code) !== room || !textOutboxKey()) return Promise.resolve();
+  if (textOutboxJobs.has(room.code)) return textOutboxJobs.get(room.code);
+  if (Number(room.outboxRetryAt) > Date.now()) return Promise.resolve();
+  const accountKey = textOutboxKey();
+  const job = (async () => {
+    const items = readTextOutbox().filter(item => item.code === room.code);
+    for (const item of items) {
+      if (rooms.get(room.code) !== room || textOutboxKey() !== accountKey) return;
+      if (cacheRecordErased(room.code, item.msgId)) { removeQueuedSend(room.code, item.msgId); continue; }
+      if (item.peerPubKey && room.lastKnownPeerPubKey && item.peerPubKey !== room.lastKnownPeerPubKey) return;
+      let rec = room.messages.find(message => message.id === item.msgId);
+      if (!rec) {
+        rec = item.content.startsWith(ENCRYPTED_ATTACHMENT_PREFIX)
+          ? {id:item.msgId,kind:'attachment-loading',encryptedAttachmentRef:item.content,fromToken:room.token,
+              name:room.myName,time:formatMsgTime(item.ts),ts:item.ts,viewOnce:!!item.options?.viewOnce}
+          : await processIncomingContent(room, item.content, room.myName, formatMsgTime(item.ts), item.msgId, item.ts, room.token);
+        if (rooms.get(room.code) !== room || textOutboxKey() !== accountKey) return;
+        if (cacheRecordErased(room.code, item.msgId) || !readTextOutbox().some(queued => queued.code === room.code && queued.msgId === item.msgId)) continue;
+        if (!rec || rec.pending) return;
+        // A restore may have inserted this record during decryption.
+        const restored = room.messages.find(message => message.id === item.msgId);
+        if (restored) rec = restored;
+        else {
+          rec.isMe = true;rec.sendState = 'queued';rec.pending = false;
+          room.messages.push(rec);room.seenMsgIds.add(rec.id);
+          room.messages.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0));
+          if (isRoomVisible(room)) renderChatBody(room);
+        }
+      }
+      rec.sendState = 'queued';
+      paintQueuedSend(room, rec);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await api('/api/send', {code:room.code, token:room.token, content:item.content, msgId:item.msgId, ...item.options}, {signal:controller.signal});
+        if (!response?.ok || !response.seq) throw new Error('Send not acknowledged');
+        if (rooms.get(room.code) !== room || textOutboxKey() !== accountKey) return;
+        if (cacheRecordErased(room.code, item.msgId)) { removeQueuedSend(room.code, item.msgId); continue; }
+        rec = room.messages.find(message => message.id === item.msgId) || rec;
+        rec.sendState = 'sent';rec.pending = false;rec.serverSeq = Number(response.seq);
+        if (response.deliveredAt || response.readAt) handleReadReceipts(room, [{msgId:item.msgId, ...response}]);
+        room.outboxAttempts = 0;room.outboxRetryAt = 0;
+        room.seenMsgIds.add(rec.id);
+        secureNativeCachedRecords.delete(rec);
+        secureNativeStoreMessage(room, rec);
+        removeQueuedSend(room.code, item.msgId);
+        paintQueuedSend(room, rec);
+        if (rec.kind === 'attachment-loading' && isRoomVisible(room)) queueAttachmentLoad(room, rec.id);
+        recordActivationEvent('first_message');
+        scheduleReadReceiptCatchup(room);
+      } catch (error) {
+        room.outboxAttempts = (room.outboxAttempts || 0) + 1;
+        const delay = Math.min(30000, 1000 * 2 ** Math.min(5, room.outboxAttempts - 1));
+        room.outboxRetryAt = Date.now() + delay;
+        clearTimeout(textOutboxTimers.get(room.code));
+        textOutboxTimers.set(room.code, setTimeout(() => {
+          textOutboxTimers.delete(room.code);flushRoomOutbox(room);
+        }, delay));
+        return;
+      } finally { clearTimeout(timeout); }
+    }
+  })().catch(() => {}).finally(() => textOutboxJobs.delete(room.code));
+  textOutboxJobs.set(room.code, job);
+  return job;
+}
+function resumeEncryptedOutboxes() {
+  for (const room of rooms.values()) {
+    room.outboxRetryAt = 0;
+    clearTimeout(textOutboxTimers.get(room.code));textOutboxTimers.delete(room.code);
+    flushRoomOutbox(room);
+  }
+}
+window.addEventListener('online', resumeEncryptedOutboxes);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeEncryptedOutboxes(); });
+
 // ── SEND MESSAGE ─────────────────────────────────────────────────────────
 let directSendInFlight = false;
 // The send arrow and microphone share one physical spot. Android WebView can
@@ -27236,6 +27390,10 @@ async function sendMsg() {
     return false;
   }
 
+  const msgId = newMsgId();
+  try { queueEncryptedSend(room, msgId, encrypted, Date.now()); }
+  catch (error) { toast('Could not save message safely — your draft is still here'); return false; }
+
   // WebCrypto is normally immediate, but an iPhone resuming from suspension
   // can take long enough for the user to continue typing. Remove only the
   // draft that was actually sent; never erase text added while encryption
@@ -27254,27 +27412,22 @@ async function sendMsg() {
   const now = new Date();
   const sentAt = now.getTime();
   const time = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
-  // One stable client-generated id from the start (no temp-id-then-rename)
-  // avoids a race where a read receipt for this message arrives before a
-  // rename would have happened, stranding the tick and skipping the
-  // disappearing-message timer.
-  const msgId = newMsgId();
-
   const rec = {
-    id: msgId, kind: 'text', isMe: true, name: room.myName, time, ts:sentAt, content,
+    id: msgId, kind: 'text', isMe: true, name: room.myName, time, ts:sentAt, content, sendState:'queued',
     replyData: replySnapshot,
     jumbo: isSingleEmoji(content),
     receiptState: null, timerStarted: false,
     reactionMine: null, reactionTheirs: null, deleteAt: null,
   };
   room.messages.push(rec);
+  room.seenMsgIds.add(msgId);
   renderMessageRecord(room, rec, true);
   if (rec.jumbo) triggerEmojiEffect(rec.content);
   cancelReply();
   // Update inbox ordering immediately rather than waiting for the next poll.
   room.lastMessageAt = sentAt;
 
-  api('/api/send', { code: room.code, token: room.token, content: encrypted, msgId }).then(result => { if (!result?.error) recordActivationEvent('first_message'); }).catch(() => {});
+  flushRoomOutbox(room);
   return true;
   } finally {
     directSendInFlight = false;
@@ -28871,6 +29024,7 @@ async function handleClearChat() {
 // triggers one instead. The cache calls below cryptographically erase both
 // the encrypted browser envelopes and the native derived-message cache.
 function clearRoomChatLocally(room) {
+  try { writeTextOutbox(readTextOutbox().filter(item => item.code !== room.code)); } catch (e) {}
   cancelAndScrubConversationCache(room);
   secureNativeClearConversation(room.code);
   for (const handle of room.msgTimers.values()) clearTimeout(handle);
@@ -30367,10 +30521,13 @@ async function sendKlipyGif(item, searchQuery) {
   const payload = JSON.stringify({ type:'klipy-gif', id:String(item.id || ''), title:String(item.title || 'GIF').slice(0, 200), url:url.replace(/&amp;/g, '&') });
   let encrypted; try { encrypted = await encryptTextMsg(room, payload); } catch (e) { toast("Couldn't encrypt — GIF not sent"); return; }
   const now = new Date(), msgId = newMsgId();
-  const rec = { id:msgId, kind:'gif', isMe:true, name:room.myName, time:now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0'), ts:now.getTime(), klipyId:String(item.id || ''), title:String(item.title || 'GIF'), url:url.replace(/&amp;/g, '&'), receiptState:null, timerStarted:false, reactionMine:null, reactionTheirs:null, deleteAt:null };
+  try { queueEncryptedSend(room, msgId, encrypted, now.getTime()); }
+  catch (error) { toast('Could not save GIF safely — GIF not sent'); return; }
+  const rec = { id:msgId, kind:'gif', sendState:'queued', isMe:true, name:room.myName, time:now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0'), ts:now.getTime(), klipyId:String(item.id || ''), title:String(item.title || 'GIF'), url:url.replace(/&amp;/g, '&'), receiptState:null, timerStarted:false, reactionMine:null, reactionTheirs:null, deleteAt:null };
   room.messages.push(rec); renderMessageRecord(room, rec, true); room.lastMessageAt = Date.now(); closeKlipyPicker();
   try {
-    await api('/api/send', { code:room.code, token:room.token, content:encrypted, msgId });
+    room.seenMsgIds.add(msgId);
+    flushRoomOutbox(room);
     const [locale, country] = klipyLocale();
     const share = new URLSearchParams({ key:KLIPY_API_KEY, id:rec.klipyId, locale, country, q:searchQuery || '' });
     fetch(`https://api.klipy.com/v2/registershare?${share}`).catch(() => {});
@@ -30818,29 +30975,21 @@ async function sendFileMessage(room, file, base64, isImage, viewOnce, mimeOverri
   }
 
   try {
-    // viewOnce also rides along as a plain top-level field, alongside (not
-    // replacing) the encrypted copy inside payload above — the server can't
-    // see inside the E2E-encrypted content, so it has no way to tell a
-    // view-once photo apart from an ordinary one without this. Needed so
-    // /api/view-once-opened can verify the message is actually view-once
-    // server-side, instead of trusting whatever the caller claims.
-    const result = await api('/api/send', {
-      code:room.code, token:room.token, content:`${ENCRYPTED_ATTACHMENT_PREFIX}${attachmentId}`,
-      attachmentId, msgId, viewOnce:!!viewOnce,
-      albumGroupId, albumIndex, albumCount,
-      suppressNotification:options.suppressNotification === true,
-    });
-    if (result?.error) throw new Error(result.error);
-    rec.pending = false;
-    scheduleReadReceiptCatchup(room);
-    if (room.code === activeRoomCode && !options.deferRender) renderChatBody(room);
-    else if (!options.deferRender) secureNativeStoreMessage(room, rec);
-    return rec;
-  } catch(e) {
+    queueEncryptedSend(room, msgId, `${ENCRYPTED_ATTACHMENT_PREFIX}${attachmentId}`, sentAt,
+      {attachmentId, viewOnce:!!viewOnce, albumGroupId, albumIndex, albumCount,
+       suppressNotification:options.suppressNotification === true});
+  } catch (error) {
     discardPending();
-    toast('Failed to send file');
+    toast('Could not save attachment safely — file not sent');
     return false;
   }
+  rec.pending = false;
+  rec.sendState = 'queued';
+  room.seenMsgIds.add(msgId);
+  if (room.code === activeRoomCode && !options.deferRender) renderChatBody(room);
+  await flushRoomOutbox(room);
+  if (room.code === activeRoomCode && !options.deferRender) renderChatBody(room);
+  return rec;
 }
 
 // Upload every album member as an independent encrypted attachment. This is
@@ -30952,24 +31101,20 @@ async function sendAlbumMessage(room, items, viewOnce, onProgress, caption = '',
   }
 
   try {
-    // Same plain top-level viewOnce field as sendFileMessage above, for the
-    // same reason — the server needs it to verify /api/view-once-opened
-    // requests without being able to see inside the encrypted payload.
-    const result = await api('/api/send', {
-      code:room.code, token:room.token, content:`${ENCRYPTED_ATTACHMENT_PREFIX}${attachmentId}`,
-      attachmentId, msgId, viewOnce:!!viewOnce,
-    });
-    if (result?.error) throw new Error(result.error);
-    if (pendingAlbum) {
-      pendingAlbum.finalize(rec);
-      room.lastMessageAt = Math.max(room.lastMessageAt || 0, rec.ts || 0);
-    }
-    return true;
-  } catch (e) {
+    queueEncryptedSend(room, msgId, `${ENCRYPTED_ATTACHMENT_PREFIX}${attachmentId}`, sentAt,
+      {attachmentId, viewOnce:!!viewOnce});
+  } catch (error) {
     pendingAlbum?.discard();
-    toast('Failed to send media');
+    toast('Could not save media safely — media not sent');
     return false;
   }
+  rec.sendState = 'queued';
+  room.seenMsgIds.add(msgId);
+  if (pendingAlbum) pendingAlbum.finalize(rec);
+  else if (room.code === activeRoomCode) renderChatBody(room);
+  await flushRoomOutbox(room);
+  if (room.code === activeRoomCode) renderChatBody(room);
+  return true;
 }
 
 // ── VOICE NOTES ──────────────────────────────────────────────────────────
@@ -31158,13 +31303,17 @@ function discardVoiceDraft() {
 
 async function sendVoiceDraft() {
   const draft = voiceDraft;
-  if (!draft) return;
-  voiceDraft = null;
-  try { draft.audio?.pause(); } catch (e) {}
-  hideVoiceReviewBar();
-  hideVoiceRecordBar();
-  try { URL.revokeObjectURL(draft.url); } catch (e) {}
-  await sendVoiceMessage(draft.room, draft.blob, Math.round(draft.durationMs / 1000), draft.mime);
+  if (!draft || draft.sending) return;
+  draft.sending = true;
+  try {
+    draft.audio?.pause();
+    const queued = await sendVoiceMessage(draft.room, draft.blob, Math.round(draft.durationMs / 1000), draft.mime);
+    if (!queued) return;
+    if (voiceDraft === draft) voiceDraft = null;
+    hideVoiceReviewBar();
+    hideVoiceRecordBar();
+    try { URL.revokeObjectURL(draft.url); } catch (e) {}
+  } finally { draft.sending = false; }
 }
 
 // Stops recording and opens the review bar (nothing is sent yet).
@@ -31301,7 +31450,7 @@ function finishVoiceRecording() {
 }
 
 async function sendVoiceMessage(room, blob, durationSeconds, mime) {
-  if (!room) return;
+  if (!room) return false;
   // Wall-clock duration can drift when a mobile WebView is interrupted or
   // briefly backgrounded. The encoded audio is authoritative.
   try {
@@ -31334,23 +31483,37 @@ async function sendVoiceMessage(room, blob, durationSeconds, mime) {
     encryptedPayload = await encryptMsg(room, payload);
   } catch (e) {
     toast("Couldn't encrypt — message not sent");
-    return;
+    return false;
   }
 
   const msgId = newMsgId();
+  try { queueEncryptedSend(room, msgId, encryptedPayload, now.getTime()); }
+  catch (error) {
+    // Long recordings can exceed WebView's small localStorage quota. Upload
+    // ciphertext, then persist its compact object reference before sending.
+    try {
+      const attachmentId = await uploadEncryptedAttachment(room, msgId, encryptedPayload);
+      queueEncryptedSend(room, msgId, `${ENCRYPTED_ATTACHMENT_PREFIX}${attachmentId}`, now.getTime(), {attachmentId});
+    } catch (failure) {
+      if (!voiceDraft && getActiveRoom() === room) {
+        voiceDraft = {room, blob, mime, durationMs:durationSeconds * 1000, url:URL.createObjectURL(blob), bars:waveBars([]), audio:null};
+        showVoiceReviewBar();
+      }
+      toast('Could not save voice note safely — your recording is still here');
+      return false;
+    }
+  }
   const rec = {
-    id: msgId, kind: 'voice', isMe: true, name: room.myName, time, ts:now.getTime(),
+    id: msgId, kind: 'voice', sendState:'queued', isMe: true, name: room.myName, time, ts:now.getTime(),
     mime, base64, duration: durationSeconds,
     receiptState: null, timerStarted: false, reactionMine: null, reactionTheirs: null, deleteAt: null,
   };
   room.messages.push(rec);
   renderMessageRecord(room, rec, true);
 
-  try {
-    await api('/api/send', { code: room.code, token: room.token, content: encryptedPayload, msgId });
-  } catch (e) {
-    toast('Failed to send voice note');
-  }
+  room.seenMsgIds.add(msgId);
+  flushRoomOutbox(room);
+  return true;
 }
 
 function buildVoicePlayerHtml(rec) {

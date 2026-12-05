@@ -11,7 +11,8 @@ const client = readFileSync(join(__dirname, '..', 'client', 'index.html'), 'utf8
 test('new files upload only E2E ciphertext directly to private object storage', () => {
   assert.match(client, /attachmentId = await uploadEncryptedAttachment\(room, msgId, encryptedPayload\)/);
   assert.match(client, /method:'PUT'[\s\S]*body:ciphertext/);
-  assert.match(client, /content:`\$\{ENCRYPTED_ATTACHMENT_PREFIX\}\$\{attachmentId\}`/);
+  assert.match(client, /queueEncryptedSend\(room, msgId, `\$\{ENCRYPTED_ATTACHMENT_PREFIX\}\$\{attachmentId\}`/);
+  assert.match(client, /content:item.content, msgId:item.msgId/);
   assert.match(server, /POST \/api\/attachment\/prepare[\s\S]*createPendingAttachment/);
   assert.match(server, /pending\.messageId !== msgId/);
   assert.match(server, /objectStorage\.sizeOf\(pending\.objectKey\)/);

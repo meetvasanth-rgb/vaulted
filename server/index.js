@@ -6062,6 +6062,15 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
     const albumCount = candidateAlbumGroupId && Number.isInteger(d.albumCount) && d.albumCount >= 2 && d.albumCount <= 20
       ? d.albumCount : null;
     const albumGroupId = albumIndex !== null && albumCount !== null && albumIndex < albumCount ? candidateAlbumGroupId : null;
+    // A lost HTTP response must be retryable after an attachment was claimed.
+    // Check the stable ID before asking for a still-pending upload again.
+    const existingMessage = (room.msgs || []).find(message => message.id === msgId);
+    if (existingMessage) {
+      if (!messageFromToken(existingMessage, d.token) && !msgId.startsWith('call-event-')) return resErr(res, 'Message identifier conflict.', 409);
+      return res200(res, {ok:true, id:msgId, msgId, seq:existingMessage.seq, duplicate:true,
+        ts:existingMessage.ts, deliveredAt:existingMessage.deliveredAt, readAt:existingMessage.readAt,
+        deleteTimerSeconds:messageDeleteTimer(room, existingMessage)});
+    }
     let messageContent = d.content;
     if (attachmentId) {
       if (!objectStorageEnabled || !postgresEnabled || !clientMsgId) return resErr(res,'Encrypted attachment storage is unavailable.',503);
@@ -6075,11 +6084,6 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
       }
       messageContent = `obj:v1:${attachmentId}`;
     }
-    // Call completion is observed independently by both native endpoints.
-    // They deliberately submit the same stable call-event ID, so make the
-    // encrypted message stream idempotent before allocating a new sequence.
-    const existingMessage = (room.msgs || []).find(message => message.id === msgId);
-    if (existingMessage) return res200(res, { ok:true, id:msgId, seq:existingMessage.seq, duplicate:true });
     let seq = room.seq + 1;
     // viewOnce travels as a plain top-level field (client/index.html's
     // sendFileMessage/sendAlbumMessage) alongside the encrypted content —
@@ -6176,7 +6180,7 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
       }
     }
 
-    return res200(res, { ok: true, msgId, seq });
+    return res200(res, { ok: true, msgId, seq, ts:message.ts, deleteTimerSeconds:message.deleteTimerSeconds });
   }
 
   // POST /api/push-subscribe — store this member's Web Push subscription

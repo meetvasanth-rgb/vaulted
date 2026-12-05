@@ -48,7 +48,7 @@ function harness() {
     nodes, events, Math, Date, Array, Blob, URL:{ createObjectURL:blob => `blob:${blob.size}`, revokeObjectURL:url => events.revoked.push(url) },
     Audio:FakeAudio, setInterval, clearInterval, console,
     getActiveRoom:() => ({ code:'room-a' }), toast:message => events.toasts.push(message),
-    sendVoiceMessage:async (...args) => { events.sent.push(args); },
+    sendVoiceMessage:async (...args) => { events.sent.push(args); return true; },
     voiceRecorder:null, voiceChunks:[], voiceStream:null, voiceStartTime:0, voiceTimerInterval:null, voiceMime:'',
     stopVoiceMeter:() => { context.meterStopped = (context.meterStopped || 0) + 1; },
     hideVoiceRecordBar:() => { nodes.get('chat-ftr').style.display = 'flex'; nodes.get('voice-record-bar').classes.delete('show'); },
@@ -256,4 +256,13 @@ test('cold voice notes preload and wait for metadata before playback', () => {
   assert.match(toggle, /traceVoicePlayback\('metadata-pending'/);
   assert.match(toggle, /await audio\.play\(\)/);
   assert.match(toggle, /traceVoicePlayback\('play-rejected'/);
+});
+
+test('a voice recording remains available for retry if durable enqueue fails', async () => {
+  const ctx = harness();recorderStub(ctx, {elapsedMs:7400});run(ctx, 'stopVoiceRecording()');
+  ctx.sendVoiceMessage = async () => false;
+  await run(ctx, 'sendVoiceDraft()');
+  assert.ok(run(ctx, 'voiceDraft'));
+  assert.equal(ctx.events.revoked.length, 0);
+  assert.equal(ctx.nodes.get('voice-review-bar').classes.has('show'), true);
 });
