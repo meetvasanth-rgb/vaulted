@@ -281,6 +281,13 @@ test('answer formatter creates semantic text and clickable citations without exe
   assert.equal(links[0].href,'https://example.com/source');assert.equal(links[0].textContent,'[1]');
   assert.ok(links.every(n=>n.rel==='noopener noreferrer'&&n.referrerPolicy==='no-referrer'));
   assert.equal(context.safeLink('javascript:alert(1)','x'),null);
+  const numbered=context.renderRichText('1. **First**\n\nExplanation one.\n\n2. **Second**\n\nExplanation two.\n\n3. **Third**',[]);
+  assert.deepEqual(numbered.children.filter(n=>n.tagName==='OL').map(n=>n.attrs.start),['1','2','3']);
+  const repeated=context.renderRichText('1. First\n\nExplanation.\n\n1. Second\n\nDetails.\n\n1. Third',[]);
+  assert.deepEqual(repeated.children.filter(n=>n.tagName==='OL').map(n=>n.attrs.start),['1','2','3']);
+  const contiguous=context.renderRichText('3. Third\n4. Fourth',[]);
+  assert.equal(contiguous.children[0].attrs.start,'3');assert.equal(contiguous.children[0].children.length,2);
+
 });
 
 

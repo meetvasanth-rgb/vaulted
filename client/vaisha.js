@@ -22,7 +22,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=9';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=11';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -185,13 +185,13 @@
     // Hide unfinished/internal provider markers until their annotation arrives.
     marked = marked.replace(/\uE200[^\uE201]*\uE201/g, '').replace(/\uE200[^\uE201]*$/g, '');
     const lines = marked.replace(/\r\n/g,'\n').split('\n');
-    let paragraph = [], listNode = null, code = null, codeLines = [];
+    let paragraph = [], listNode = null, code = null, codeLines = [], orderedNext = 1;
     const flush = () => {
       if (paragraph.length) { const p=element('p'); appendInline(p,paragraph.join('\n'),citations);body.appendChild(p);paragraph=[]; }
     };
     for (const line of lines) {
       if (/^\s*```/.test(line)) {
-        flush(); listNode=null;
+        flush(); listNode=null; orderedNext=1;
         if (code) { code.textContent=codeLines.join('\n');code=null;codeLines=[]; }
         else { const pre=element('pre');code=element('code');pre.appendChild(code);body.appendChild(pre); }
         continue;
@@ -199,12 +199,23 @@
       if (code) { codeLines.push(line); continue; }
       if (!line.trim()) { flush();listNode=null;continue; }
       const heading=/^#{1,6}\s+(.+)$/.exec(line);
-      const item=/^\s*(?:([-*•])|\d+[.)])\s+(.+)$/.exec(line);
-      if (heading) { flush();listNode=null;const h=element('h3');appendInline(h,heading[1],citations);body.appendChild(h); }
+      const item=/^\s*(?:([-*•])|(\d+)[.)])\s+(.+)$/.exec(line);
+      if (heading) { flush();listNode=null;orderedNext=1;const h=element('h3');appendInline(h,heading[1],citations);body.appendChild(h); }
       else if (item) {
         flush();const tag=item[1]?'ul':'ol';
-        if (!listNode || listNode.tagName.toLowerCase()!==tag) { listNode=element(tag);body.appendChild(listNode); }
-        const li=element('li');appendInline(li,item[2],citations);listNode.appendChild(li);
+        if (!listNode || listNode.tagName.toLowerCase()!==tag) {
+          listNode=element(tag);
+          if (tag==='ol') {
+            const supplied = Math.min(10000,Number(item[2]) || 1);
+            // Loose lists may have explanatory paragraphs between points.
+            // Preserve explicit numbers and continue Markdown's repeated 1s.
+            orderedNext = supplied === 1 ? orderedNext : supplied;
+            listNode.setAttribute('start',String(orderedNext));
+          } else orderedNext=1;
+          body.appendChild(listNode);
+        }
+        const li=element('li');appendInline(li,item[3],citations);listNode.appendChild(li);
+        if (tag==='ol') orderedNext++;
       } else { if (listNode) listNode=null;paragraph.push(line); }
     }
     if (code) code.textContent=codeLines.join('\n');
