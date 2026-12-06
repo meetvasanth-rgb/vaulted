@@ -184,3 +184,37 @@ test('Vaisha integration stays lazy and clears in-memory text at privacy boundar
   assert.match(serverSource,/pathname === '\/api\/vaisha\/chat'\) return 128 \* 1024/);
   assert.match(serverSource,/return handleVaisha\(\{ path, method, data:d, res, ip \}\)/);
 });
+
+
+test('startup inbox refresh keeps Vaisha open while navigation to another screen closes it', () => {
+  const client = fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8');
+  const start = client.indexOf('function showScreen(id) {');
+  const source = client.slice(start, client.indexOf('\nfunction toast(', start));
+  const screen = id => {
+    const classes = new Set();
+    return {id, classList:{contains:value=>classes.has(value),add:value=>classes.add(value),remove:value=>classes.delete(value)}};
+  };
+  const inbox=screen('s-vault-list'), privacy=screen('s-privacy'), chat=screen('s-chat');
+  inbox.classList.add('active');
+  const panel={hidden:false}, screens=[inbox,privacy,chat];
+  let dismissed=0, refreshes=0;
+  const context=vm.createContext({
+    document:{
+      getElementById:id=>id==='vaisha-panel'?panel:screens.find(s=>s.id===id),
+      querySelector:()=>screens.find(s=>s.classList.contains('active')),
+      querySelectorAll:()=>screens,
+    },
+    window:{VaultlixVaisha:{close(){dismissed++;panel.hidden=true;}}},
+    startupFirstFrameReady:false, closeQrPanel(){},closeConversationAchievements(){},
+    renderVaultList(){refreshes++;},
+  });
+  vm.runInContext(source,context);
+  context.showScreen('s-vault-list');
+  assert.equal(panel.hidden,false);
+  assert.equal(dismissed,0);
+  assert.equal(refreshes,1);
+  context.showScreen('s-privacy');
+  assert.equal(panel.hidden,true);
+  assert.equal(dismissed,1);
+  assert.equal(privacy.classList.contains('active'),true);
+});

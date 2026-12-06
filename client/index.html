@@ -12150,7 +12150,10 @@ function isTransientRegistrationResponse(result) {
 
 // ── SCREEN MANAGEMENT ───────────────────────────────────────────────────
 function showScreen(id) {
-  if (document.getElementById('vaisha-panel')?.hidden === false) window.VaultlixVaisha?.close();
+  // Startup restoration can refresh the inbox after the user has opened Vaisha.
+  // Only actual navigation away from its underlying screen should dismiss it.
+  if (document.getElementById('vaisha-panel')?.hidden === false
+      && document.querySelector('.screen.active')?.id !== id) window.VaultlixVaisha?.close();
   // Every screen change closes any open invite QR panel — see closeQrPanel().
   // It's an overlay outside the normal .screen flow, so nothing else would
   // ever take it down if the app navigated away from the waiting screen
