@@ -1,7 +1,6 @@
 'use strict';
 
 const ENDPOINT = 'https://api.openai.com/v1/responses';
-const CONSENT_VERSION = 1;
 const MAX_MESSAGES = 19;
 const MAX_INPUT_CHARS = 24000;
 const MAX_USER_CHARS = 4000;
@@ -84,10 +83,9 @@ function createVaishaHandler({ apiKey, model = 'gpt-4.1-mini', authenticate, rat
       return json(res, 401, { error:'Sign in to Vaultlix to use Vaisha.' });
     }
     if (path === '/api/vaisha/status') return json(res, 200, {
-      ok:true, configured:!!apiKey, dailyLimit, maxUserChars:MAX_USER_CHARS, consentVersion:CONSENT_VERSION,
+      ok:true, configured:!!apiKey, dailyLimit, maxUserChars:MAX_USER_CHARS,
     });
     if (path !== '/api/vaisha/chat') return json(res, 404, { error:'Not found.' });
-    if (data.consentVersion !== CONSENT_VERSION) return json(res, 403, { error:'Please review and accept how Vaisha uses OpenAI first.' });
     const messages = normalizeMessages(data.messages);
     if (!messages) return json(res, 400, { error:'Start a new chat or send a shorter message.' });
     if (!apiKey) return json(res, 503, { error:'Vaisha is temporarily unavailable. Please try again later.' });
@@ -161,4 +159,4 @@ function createVaishaHandler({ apiKey, model = 'gpt-4.1-mini', authenticate, rat
   };
 }
 
-module.exports = { createVaishaHandler, normalizeMessages, readEvents, CONSENT_VERSION, MAX_INPUT_CHARS, MAX_MESSAGES };
+module.exports = { createVaishaHandler, normalizeMessages, readEvents, MAX_INPUT_CHARS, MAX_MESSAGES };

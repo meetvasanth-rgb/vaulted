@@ -17,9 +17,11 @@ only when opened, keeping them out of the app's startup path.
 ## Privacy and limits
 
 `POST /api/vaisha/status` and `POST /api/vaisha/chat` require a valid Vaultlix
-account session. Chat also requires consent version 1. The client remembers
-only this consent flag, scoped to the account, in localStorage. It does not
-persist transcripts or drafts in storage, account bundles or native caches.
+account session. Opening Vaisha immediately shows the composer, with a short
+notice explaining that messages go to OpenAI and are not end-to-end encrypted.
+No separate agreement step or stored consent flag is used. Opening the panel
+does not call OpenAI; only sending a message does. Transcripts and drafts are
+not persisted in storage, account bundles or native caches.
 
 Conversation text is kept in page memory. New chat, App Lock, session
 replacement, sign-out, Emergency Exit and reload clear it. Closing Vaisha
@@ -50,15 +52,14 @@ to the client. Replies render as text, not executable HTML.
 
 Run `node --test server/vaisha.test.js` with local socket access. Tests use a
 simulated provider and spend no OpenAI credits. They cover authentication,
-consent, input bounds, Unicode SSE chunks, storage settings, metadata
+input bounds, Unicode SSE chunks, storage settings, metadata
 exclusion, quota/capacity races, interruption, timeout and cancellation.
 
-Browser preview checks cover consent, streaming, Stop, New chat, failure
+Browser preview checks cover direct chat entry, streaming, Stop, New chat, failure
 states and a 390px layout. These do not substitute for physical-device or
 live-provider testing. No live OpenAI request has been made for this feature.
 
 This first version needs a web/server deployment, not new native builds.
-After deployment verify status with a signed-in account, explicitly accept
-consent, send one ordinary test question, check streaming and Stop, and test
+After deployment verify status with a signed-in account, send one ordinary test question, check streaming and Stop, and test
 App Lock/sign-out. Missing model access, billing or API permissions must be
 resolved in the OpenAI project without exposing the API key to the client.

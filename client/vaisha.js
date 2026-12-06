@@ -1,17 +1,15 @@
 /* Vaisha is deliberately isolated from the messenger's rooms, keys and stores. */
 (() => {
   'use strict';
-  const CONSENT_VERSION = 1;
   const MAX_USER_CHARS = 4000;
-  let panel, list, composer, input, send, stop, errorBox, consentBox, infoBox, statusLine;
-  let bridge, owner = null, turns = [], controller = null, accepted = false, configured = false;
+  let panel, list, composer, input, send, stop, errorBox, infoBox, statusLine;
+  let bridge, owner = null, turns = [], controller = null, configured = false;
   let generation = 0, statusController = null, paintQueued = false;
   const identity = () => bridge?.getAccount?.();
   const usable = () => {
     const account = identity();
     return account?.accountId === owner && !bridge?.isLocked?.() && panel && !panel.hidden;
   };
-  const consentKey = () => `vaultlix_vaisha_consent_v${CONSENT_VERSION}:${owner}`;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -23,7 +21,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=1';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=2';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -31,7 +29,7 @@
     panel.setAttribute('aria-label', 'Vaisha AI chat');
     panel.innerHTML = `<header class="vaisha-head">
       <button type="button" data-action="close" aria-label="Back to chats">‹</button>
-      <span class="vaisha-avatar" aria-hidden="true">V<span>✦</span></span>
+      <span class="vaisha-avatar" aria-hidden="true"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 5c2.4 9 6 12.6 15 15-9 2.4-12.6 6-15 15-2.4-9-6-12.6-15-15 9-2.4 12.6-6 15-15Z" fill="currentColor"/><path d="m32 3 1.2 3.8L37 8l-3.8 1.2L32 13l-1.2-3.8L27 8l3.8-1.2Z" fill="#FFD6E9"/></svg></span>
       <div class="vaisha-heading"><h1>Vaisha</h1><span>AI assistant · Powered by OpenAI</span></div>
       <button type="button" data-action="info" aria-label="About Vaisha" aria-expanded="false">ⓘ</button>
       <button type="button" data-action="new" class="vaisha-new">New chat</button>
@@ -43,13 +41,7 @@
     </div>
     <div class="vaisha-status" role="status"></div>
     <div class="vaisha-messages" aria-label="AI conversation" tabindex="0"></div>
-    <div class="vaisha-consent"><h2>Meet Vaisha</h2>
-      <p>Ask questions, find the right words or explore an idea.</p>
-      <p>What you type is sent through Vaultlix to OpenAI. It is separate from your encrypted conversations. Vaisha has no access to your chats or contacts.</p>
-      <p>This chat is kept only in memory. OpenAI’s retention policies apply. Avoid sharing passwords, recovery codes or sensitive personal details.</p>
-      <button type="button" data-action="consent">Agree &amp; start chatting</button>
-      <button type="button" data-action="info" class="vaisha-quiet">How your data is used</button>
-    </div>
+    <p class="vaisha-disclosure">Messages you send here go to OpenAI. This AI chat is not end-to-end encrypted. <button type="button" data-action="info">Learn more</button></p>
     <div class="vaisha-error" role="alert" hidden></div>
     <form class="vaisha-composer"><label class="vaisha-sr" for="vaisha-input">Message Vaisha</label>
       <textarea id="vaisha-input" rows="1" maxlength="4000" placeholder="Ask Vaisha…" autocomplete="off" enterkeyhint="send"></textarea>
@@ -60,7 +52,7 @@
     list = panel.querySelector('.vaisha-messages');
     composer = panel.querySelector('form'); input = panel.querySelector('textarea');
     send = composer.querySelector('[type="submit"]'); stop = panel.querySelector('[data-action="stop"]');
-    errorBox = panel.querySelector('.vaisha-error'); consentBox = panel.querySelector('.vaisha-consent');
+    errorBox = panel.querySelector('.vaisha-error');
     infoBox = panel.querySelector('.vaisha-info'); statusLine = panel.querySelector('.vaisha-status');
     composer.addEventListener('submit', event => { event.preventDefault(); submit(); });
     input.addEventListener('input', () => {
@@ -81,11 +73,7 @@
         infoBox.hidden = !infoBox.hidden;
         panel.querySelector('.vaisha-head [data-action="info"]').setAttribute('aria-expanded', String(!infoBox.hidden));
       }
-      if (action === 'consent' && usable()) {
-        accepted = true;
-        try { localStorage.setItem(consentKey(), '1'); } catch (error) {}
-        updateControls(); input.focus();
-      }
+
     });
     panel.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); close(); }
@@ -113,21 +101,21 @@
   }
 
   function updateControls() {
-    consentBox.hidden = accepted;
-    list.hidden = !accepted;
-    composer.hidden = !accepted;
     input.disabled = !configured || !!controller;
     send.hidden = !!controller; stop.hidden = !controller;
-    send.disabled = !usable() || !configured || !accepted || !input.value.trim() || !!controller;
+    send.disabled = !usable() || !configured || !input.value.trim() || !!controller;
   }
 
   function render() {
     if (!panel || panel.hidden) return;
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
     list.replaceChildren();
-    if (!turns.length && accepted) {
+    if (!turns.length) {
       const welcome = element('div', 'vaisha-welcome');
-      welcome.append(element('span', 'vaisha-welcome-mark', '✦'), element('h2', '', 'A little help, from Vaisha.'),
+      const welcomeMark = element('span', 'vaisha-welcome-mark');
+      welcomeMark.setAttribute('aria-hidden', 'true');
+      welcomeMark.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 5c2.4 9 6 12.6 15 15-9 2.4-12.6 6-15 15-2.4-9-6-12.6-15-15 9-2.4 12.6-6 15-15Z" fill="currentColor"/><path d="m32 3 1.2 3.8L37 8l-3.8 1.2L32 13l-1.2-3.8L27 8l3.8-1.2Z" fill="#FFD6E9"/></svg>';
+      welcome.append(welcomeMark, element('h2', '', 'A little help, from Vaisha.'),
         element('p', '', 'Questions, words, ideas—where shall we start?'));
       list.appendChild(welcome);
     }
@@ -173,7 +161,7 @@
   }
 
   async function submit() {
-    if (!usable() || controller || !accepted || !configured) return;
+    if (!usable() || controller || !configured) return;
     const text = input.value.trim();
     if (!text || text.length > MAX_USER_CHARS) return;
     const account = identity(), messages = contextFor(text);
@@ -192,7 +180,7 @@
       const response = await fetch('/api/vaisha/chat', {
         method:'POST', cache:'no-store', credentials:'same-origin', signal:requestController.signal,
         headers:{ 'Content-Type':'application/json' },
-        body:JSON.stringify({ accountId:account.accountId, sessionToken:account.sessionToken, consentVersion:CONSENT_VERSION, messages }),
+        body:JSON.stringify({ accountId:account.accountId, sessionToken:account.sessionToken, messages }),
       });
       if (!response.ok) {
         const failure = await response.json().catch(() => ({}));
@@ -246,7 +234,6 @@
     if (owner !== account.accountId) reset();
     owner = account.accountId;
     setup();
-    try { accepted = localStorage.getItem(consentKey()) === '1'; } catch (error) { accepted = false; }
     panel.hidden = false; panel._updateViewport();
     panel._background = document.querySelector('.screen.active');
     if (panel._background) panel._background.inert = true;
@@ -282,7 +269,7 @@
   }
 
   function reset() {
-    close(); turns = []; owner = null; accepted = false; configured = false;
+    close(); turns = []; owner = null; configured = false;
     if (list) list.replaceChildren();
     if (errorBox) { errorBox.textContent = ''; errorBox.hidden = true; }
   }

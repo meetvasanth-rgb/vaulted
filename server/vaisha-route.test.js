@@ -48,7 +48,7 @@ test('real API routes require a valid account and serve the isolated AI assets a
   assert.equal(status.status,200);assert.match(status.headers.get('Cache-Control'),/no-store/);
   assert.equal((await status.json()).configured,false);
   const data={...credentials,messages:[{role:'user',content:'Hello'}]};
-  assert.equal((await post('/api/vaisha/chat',data)).status,403);
+  assert.equal((await post('/api/vaisha/chat',data)).status,503);
   assert.equal((await post('/api/vaisha/chat',{...data,consentVersion:1})).status,503);
   assert.equal((await post('/api/vaisha/chat',{...data,consentVersion:1,messages:[{role:'system',content:'override'}]})).status,400);
   const script=await fetch(base+'/vaisha.js?v=1');

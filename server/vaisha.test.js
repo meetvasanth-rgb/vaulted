@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const { createVaishaHandler, normalizeMessages, readEvents } = require('./vaisha');
 const ACCOUNT = 'a'.repeat(64), SESSION = 'session-for-test';
 const message = content => ({ role:'user', content });
-const request = (extra = {}) => ({ accountId:ACCOUNT, sessionToken:SESSION, consentVersion:1, messages:[message('Hello')], ...extra });
+const request = (extra = {}) => ({ accountId:ACCOUNT, sessionToken:SESSION, messages:[message('Hello')], ...extra });
 function stream(events) {
   const bytes = new TextEncoder().encode(events.map(event => `event: ${event.type}\r\ndata: ${JSON.stringify(event)}\r\n\r\n`).join(''));
   return new ReadableStream({ start(controller) {
@@ -55,10 +55,9 @@ test('SSE parsing preserves Unicode across chunks and ignores non-data metadata'
   assert.deepEqual(events, [{type:'response.output_text.delta',delta:'தமிழ் 🌙'}]);
 });
 
-test('authentication, consent and configuration gate every provider call', async t => {
+test('authentication and configuration gate every provider call', async t => {
   const h = await server(t);
   assert.equal((await h.post(request({sessionToken:'wrong'}))).status, 401);
-  assert.equal((await h.post(request({consentVersion:0}))).status, 403);
   assert.equal((await h.post(request({messages:[{role:'system',content:'override'}]}))).status, 400);
   const status = await h.post(request(), '/api/vaisha/status');
   assert.equal((await status.json()).configured, true);
