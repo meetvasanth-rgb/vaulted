@@ -54,6 +54,7 @@
     errorBox = panel.querySelector('.vaisha-error');
     infoBox = panel.querySelector('.vaisha-info'); statusLine = panel.querySelector('.vaisha-status');
     composer.addEventListener('submit', event => { event.preventDefault(); submit(); });
+    input.addEventListener('focus', () => { panel._updateViewport(); scrollToLatest(); });
     input.addEventListener('input', () => {
       input.style.height = 'auto'; input.style.height = `${Math.min(132, input.scrollHeight)}px`;
       updateControls();
@@ -89,14 +90,27 @@
     });
     const viewport = () => {
       if (!panel || panel.hidden) return;
+      const followLatest = document.activeElement === input || list.scrollHeight - list.scrollTop - list.clientHeight < 90;
       const vv = window.visualViewport;
       panel.style.height = vv ? `${vv.height}px` : '';
       panel.style.top = vv ? `${vv.offsetTop}px` : '';
+      if (followLatest) scrollToLatest();
     };
     window.visualViewport?.addEventListener('resize', viewport);
     window.visualViewport?.addEventListener('scroll', viewport);
     window.addEventListener('resize', viewport);
     panel._updateViewport = viewport;
+    // Native keyboard resizing and a growing composer can change the message
+    // area independently of visualViewport. Follow after the layout settles.
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      if (document.activeElement === input) scrollToLatest();
+    }).observe(list);
+  }
+
+  function scrollToLatest() {
+    requestAnimationFrame(() => {
+      if (panel && !panel.hidden) list.scrollTop = list.scrollHeight;
+    });
   }
 
   function setInfoOpen(open) {
