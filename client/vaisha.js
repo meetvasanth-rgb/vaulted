@@ -21,7 +21,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=4';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=6';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -35,6 +35,7 @@
       <button type="button" data-action="new" class="vaisha-new">New chat</button>
     </header>
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
+      <p>Vaisha can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
       <p>Only text you send here goes through Vaultlix’s server to OpenAI. Vaisha cannot read your private chats, hidden chats or contacts.</p>
       <p>Vaultlix does not save these AI messages to your account. They stay in memory until you start a new chat, lock or reload the app, or sign out. Clearing here does not delete any records OpenAI may retain under its policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
@@ -64,6 +65,10 @@
     });
     panel.addEventListener('click', event => {
       const action = event.target.closest('[data-action]')?.dataset.action;
+      if (action === 'starter' && usable() && configured && !controller) {
+        input.value = event.target.closest('[data-prompt]').dataset.prompt;
+        input.dispatchEvent(new Event('input')); input.focus();
+      }
       if (action === 'close') close();
       if (action === 'new' && (!turns.length || confirm('Clear this Vaisha conversation and start a new chat?'))) {
         cancelReply(); turns = []; errorBox.hidden = true; render();
@@ -124,6 +129,87 @@
     send.disabled = !usable() || !configured || !input.value.trim() || !!controller;
   }
 
+  function safeLink(url, label) {
+    if (typeof url !== 'string' || url.length > 2048) return null;
+    let parsed;
+    try { parsed = new URL(url); } catch { return null; }
+    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+    const link = element('a', '', label || parsed.hostname);
+    link.href = parsed.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    link.referrerPolicy = 'no-referrer';
+    return link;
+  }
+
+  // Construct only known DOM nodes. Never insert model text as HTML.
+  function appendInline(parent, text, citations, depth = 0) {
+    if (depth > 4) { parent.appendChild(document.createTextNode(text)); return; }
+    const tokens = /\uE000(\d+)\uE001|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|\*([^*\n]+)\*/g;
+    let last = 0, match;
+    while ((match = tokens.exec(text))) {
+      parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+      let node;
+      if (match[1] !== undefined) {
+        const c = citations[Number(match[1])];
+        if (c) {
+          const number = [...new Set(citations.map(item => item.url))].indexOf(c.url) + 1;
+          node = safeLink(c.url, `[${number}]`);
+          if (node) { node.className = 'vaisha-citation'; node.title = c.title || c.url; node.setAttribute('aria-label', `Source ${number}: ${c.title || c.url}`); }
+        }
+      } else if (match[2]) node = safeLink(match[3], match[2]);
+      else {
+        node = element(match[4] ? 'strong' : match[5] ? 'code' : 'em');
+        if (match[5]) node.textContent = match[5];
+        else appendInline(node, match[4] || match[6], citations, depth + 1);
+      }
+      parent.appendChild(node || document.createTextNode(match[0]));
+      last = tokens.lastIndex;
+    }
+    parent.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  function renderRichText(text, citations) {
+    const body = element('div', 'vaisha-reply-text');
+    let cursor = 0, marked = '';
+    // Citation offsets refer to the raw, unformatted provider text.
+    for (const {c,index} of citations.map((c,index)=>({c,index})).sort((a,b)=>a.c.start-b.c.start)) {
+      if (c.start < cursor || c.end > text.length || !safeLink(c.url,c.title)) continue;
+      marked += text.slice(cursor,c.start);
+      const original = text.slice(c.start,c.end);
+      // Provider citation markers are replaced; cited prose itself is preserved.
+      if (!/[\uE200-\uE2FF]|\[(?:\d+|[^\]]+)\]\(https?:/.test(original)) marked += original;
+      marked += `\uE000${index}\uE001`;
+      cursor = c.end;
+    }
+    marked += text.slice(cursor);
+    // Hide unfinished/internal provider markers until their annotation arrives.
+    marked = marked.replace(/\uE200[^\uE201]*\uE201/g, '').replace(/\uE200[^\uE201]*$/g, '');
+    const lines = marked.replace(/\r\n/g,'\n').split('\n');
+    let paragraph = [], listNode = null, code = null, codeLines = [];
+    const flush = () => {
+      if (paragraph.length) { const p=element('p'); appendInline(p,paragraph.join('\n'),citations);body.appendChild(p);paragraph=[]; }
+    };
+    for (const line of lines) {
+      if (/^\s*```/.test(line)) {
+        flush(); listNode=null;
+        if (code) { code.textContent=codeLines.join('\n');code=null;codeLines=[]; }
+        else { const pre=element('pre');code=element('code');pre.appendChild(code);body.appendChild(pre); }
+        continue;
+      }
+      if (code) { codeLines.push(line); continue; }
+      if (!line.trim()) { flush();listNode=null;continue; }
+      const heading=/^#{1,6}\s+(.+)$/.exec(line);
+      const item=/^\s*(?:([-*•])|\d+[.)])\s+(.+)$/.exec(line);
+      if (heading) { flush();listNode=null;const h=element('h3');appendInline(h,heading[1],citations);body.appendChild(h); }
+      else if (item) {
+        flush();const tag=item[1]?'ul':'ol';
+        if (!listNode || listNode.tagName.toLowerCase()!==tag) { listNode=element(tag);body.appendChild(listNode); }
+        const li=element('li');appendInline(li,item[2],citations);listNode.appendChild(li);
+      } else { if (listNode) listNode=null;paragraph.push(line); }
+    }
+    if (code) code.textContent=codeLines.join('\n');
+    flush();return body;
+  }
+
   function render() {
     if (!panel || panel.hidden) return;
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
@@ -135,6 +221,14 @@
       welcomeMark.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 5c2.4 9 6 12.6 15 15-9 2.4-12.6 6-15 15-2.4-9-6-12.6-15-15 9-2.4 12.6-6 15-15Z" fill="currentColor"/><path d="m32 3 1.2 3.8L37 8l-3.8 1.2L32 13l-1.2-3.8L27 8l3.8-1.2Z" fill="#FFD6E9"/></svg>';
       welcome.append(welcomeMark, element('h2', '', 'A little help, from Vaisha.'),
         element('p', '', 'Questions, words, ideas—where shall we start?'));
+      const starters = element('div', 'vaisha-starters');
+      for (const prompt of ['Write a birthday wish', 'Help me reply to a message', 'Plan an event', 'Translate a message', 'Suggest a film to watch', 'Tell me a story']) {
+        const button = element('button', 'vaisha-starter', prompt);
+        button.type = 'button'; button.dataset.action = 'starter'; button.dataset.prompt = prompt;
+        button.disabled = !configured;
+        starters.appendChild(button);
+      }
+      welcome.appendChild(starters);
       list.appendChild(welcome);
     }
     for (const turn of turns) {
@@ -143,7 +237,20 @@
       const reply = element('article', 'vaisha-message vaisha-assistant');
       reply.setAttribute('aria-label', 'Vaisha');
       reply.appendChild(element('span', 'vaisha-reply-label', 'Vaisha'));
-      reply.appendChild(element('div', 'vaisha-reply-text', turn.assistant || (turn.state === 'pending' ? 'Thinking…' : 'No reply received.')));
+      reply.appendChild(renderRichText(turn.assistant || (turn.state === 'pending' ? 'Thinking…' : 'No reply received.'), turn.citations || []));
+      if (turn.citations?.length) {
+        const sources = element('details', 'vaisha-sources');
+        sources.appendChild(element('summary', '', 'Sources'));
+        const links = element('ol');
+        const seen = new Set();
+        for (const citation of turn.citations) {
+          if (seen.has(citation.url)) continue;
+          seen.add(citation.url);
+          const item = element('li'), link = safeLink(citation.url, citation.title || citation.url);
+          if (link) { item.appendChild(link); links.appendChild(item); }
+        }
+        sources.appendChild(links); reply.appendChild(sources);
+      }
       if (turn.state === 'stopped') reply.appendChild(element('small', 'vaisha-turn-note', 'Stopped'));
       if (turn.state === 'error') reply.appendChild(element('small', 'vaisha-turn-note', 'Reply incomplete · send your question again to retry'));
       if (turn.truncated) reply.appendChild(element('small', 'vaisha-turn-note', 'Reply shortened · ask Vaisha to continue'));
@@ -183,7 +290,7 @@
     const text = input.value.trim();
     if (!text || text.length > MAX_USER_CHARS) return;
     const account = identity(), messages = contextFor(text);
-    const turn = { user:text, assistant:'', state:'pending' };
+    const turn = { user:text, assistant:'', citations:[], state:'pending' };
     turns.push(turn);
     // Bound in-memory history as well as the upstream context.
     if (turns.length > 30) turns.splice(0, turns.length - 30);
@@ -223,6 +330,14 @@
           if (event.type === 'delta' && typeof event.text === 'string') {
             if (turn.assistant.length + event.text.length > 16000) throw new Error('Vaisha’s reply was too large.');
             turn.assistant += event.text; queueRender();
+          } else if (event.type === 'citation' && turn.citations.length < 40) {
+            const c = event.citation;
+            if (c && safeLink(c.url, c.title) && Number.isInteger(c.start) && Number.isInteger(c.end)
+                && c.start >= 0 && c.end > c.start && c.end <= 16000) {
+              turn.citations.push({url:c.url,title:String(c.title || '').slice(0,240),start:c.start,end:c.end}); queueRender();
+            }
+          } else if (event.type === 'status') {
+            statusLine.textContent = event.status === 'searching' ? 'Searching the web…' : 'Vaisha is replying…';
           } else if (event.type === 'error') throw new Error(event.error || 'Vaisha’s reply was interrupted.');
           else if (event.type === 'done') { finished = true; turn.truncated = !!event.truncated; }
         }
@@ -272,10 +387,10 @@
       if (!usable() || statusController !== request) return;
       if (!response.ok) throw new Error(data.error || 'Sign in again to use Vaisha.');
       configured = data.configured === true;
-      statusLine.textContent = configured ? `Up to ${Number(data.dailyLimit) || 50} requests per 24 hours · Text only` : 'Vaisha is temporarily unavailable. Please try again later.';
+      statusLine.textContent = configured ? `Up to ${Number(data.dailyLimit) || 50} requests per 24 hours · Web search available` : 'Vaisha is temporarily unavailable. Please try again later.';
     } catch (error) {
       if (usable() && statusController === request) statusLine.textContent = error.name === 'AbortError' ? 'Vaisha could not connect. Close and reopen to retry.' : 'Vaisha is unavailable. Check your connection or sign in again.';
-    } finally { clearTimeout(timer); if (usable()) updateControls(); }
+    } finally { clearTimeout(timer); if (usable()) render(); }
   }
 
   function close() {

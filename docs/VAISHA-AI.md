@@ -8,7 +8,7 @@ only when opened, keeping them out of the app's startup path.
 
 - Reuses `OPENAI_API_KEY` (or the existing `OPENAI_API` alias) on the server.
 - `OPENAI_VAISHA_MODEL` optionally overrides the default `gpt-4.1-mini`.
-- Uses OpenAI's Responses API with streaming, `store:false`, no tools and
+- Uses OpenAI's Responses API with streaming, `store:false`, live `web_search` (automatic tool choice, up to two tool calls per request) and
   `max_output_tokens:1200`. This storage flag is not zero-data-retention.
 - If the API key is absent, authenticated users see an unavailable state.
 - No key, account identifier, private number, IP or session token is included
@@ -22,6 +22,8 @@ panel, opened using the header’s info button, explains that messages go to Ope
 No separate agreement step or stored consent flag is used. Opening the panel
 does not call OpenAI; only sending a message does. Transcripts and drafts are
 not persisted in storage, account bundles or native caches.
+
+Web search may send derived search queries to OpenAI’s search providers. Opening a source link visits an external website. No device location is attached automatically.
 
 Conversation text is kept in page memory. New chat, App Lock, session
 replacement, sign-out, Emergency Exit and reload clear it. Closing Vaisha
@@ -46,7 +48,7 @@ or stopped replies are excluded from later context.
 Provider requests time out after 60 seconds and are aborted on client
 disconnect. Provider errors are replaced by fixed user-facing errors; keys,
 provider payloads, response identifiers and usage metadata are never streamed
-to the client. Replies render as text, not executable HTML.
+to the client. Replies use a small DOM-based formatter for paragraphs, headings, lists, emphasis, code and HTTP(S) links. Model HTML is never executed. Search citations are validated, shown inline as clickable links and listed under Sources. Search status is streamed without exposing search tool payloads. Current UTC date is provided to the model. Six starter cards fill the composer for the user to review and send.
 
 ## Verification and rollout
 
@@ -57,7 +59,7 @@ exclusion, quota/capacity races, interruption, timeout and cancellation.
 
 Browser preview checks cover direct chat entry, streaming, Stop, New chat, failure
 states and a 390px layout. These do not substitute for physical-device or
-live-provider testing. No live OpenAI request has been made for this feature.
+live-provider testing. Mocked checks do not establish live-provider availability.
 
 This first version needs a web/server deployment, not new native builds.
 After deployment verify status with a signed-in account, send one ordinary test question, check streaming and Stop, and test

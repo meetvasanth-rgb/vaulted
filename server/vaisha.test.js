@@ -5,7 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { createVaishaHandler, normalizeMessages, readEvents } = require('./vaisha');
+const { createVaishaHandler, normalizeMessages, normalizeCitation, readEvents } = require('./vaisha');
 const ACCOUNT = 'a'.repeat(64), SESSION = 'session-for-test';
 const message = content => ({ role:'user', content });
 const request = (extra = {}) => ({ accountId:ACCOUNT, sessionToken:SESSION, messages:[message('Hello')], ...extra });
@@ -80,6 +80,9 @@ test('streaming sends only explicit AI text to OpenAI and disables response stor
   const body = JSON.parse(h.calls[0].opts.body);
   assert.equal(body.store, false); assert.equal(body.stream, true);
   assert.equal(body.max_output_tokens, 1200);
+  assert.deepEqual(body.tools,[{type:'web_search',external_web_access:true,search_context_size:'low'}]);
+  assert.equal(body.tool_choice,'auto'); assert.equal(body.max_tool_calls,2);
+  assert.match(body.instructions,/Current UTC date: \d{4}-\d{2}-\d{2}/);
   assert.deepEqual(body.input, [message('Hello')]);
   for (const secret of [ACCOUNT, SESSION, 'private-chat', 'secret-number', 'test-key-never-client-side']) {
     assert.equal(h.calls[0].opts.body.includes(secret), false);
@@ -217,4 +220,64 @@ test('startup inbox refresh keeps Vaisha open while navigation to another screen
   assert.equal(panel.hidden,true);
   assert.equal(dismissed,1);
   assert.equal(privacy.classList.contains('active'),true);
+});
+
+
+test('web search streams status and safe citations, handles final-item fallback and text offsets', async t => {
+  const a={type:'url_citation',url:'https://example.com/news',title:'Official news',start_index:6,end_index:10};
+  const b={...a,url:'https://example.com/next',start_index:0,end_index:4};
+  const h=await server(t,{fetchImpl:async()=>new Response(stream([
+    {type:'response.web_search_call.in_progress',item_id:'never-forward-me',action:{queries:['private query']}},
+    {type:'response.web_search_call.searching'},
+    {type:'response.output_text.delta',output_index:1,content_index:0,delta:'First text'},
+    {type:'response.output_text.annotation.added',output_index:1,content_index:0,annotation:a},
+    {type:'response.output_text.annotation.added',output_index:1,content_index:0,annotation:{...a,url:'javascript:alert(1)'}},
+    {type:'response.output_text.delta',output_index:2,content_index:0,delta:'More'},
+    {type:'response.output_item.done',output_index:2,item:{type:'message',content:[{type:'output_text',annotations:[b]}]}},
+    {type:'response.completed',response:{output:[{}, {type:'message',content:[{type:'output_text',annotations:[a]}]}, {type:'message',content:[{type:'output_text',annotations:[b]}]}]}},
+  ]))});
+  const text=await (await h.post(request())).text();
+  const events=text.trim().split('\n\n').map(frame=>JSON.parse(frame.slice(6)));
+  assert.deepEqual(events.filter(e=>e.type==='status').map(e=>e.status),['searching','replying']);
+  assert.deepEqual(events.filter(e=>e.type==='citation').map(e=>e.citation),[
+    {url:a.url,title:a.title,start:6,end:10},{url:b.url,title:b.title,start:10,end:14},
+  ]);
+  for(const secret of ['never-forward-me','private query','javascript:']) assert.ok(!text.includes(secret));
+  assert.equal(events.at(-1).type,'done');
+});
+
+test('citation validation bounds offsets and rejects executable or credential-bearing URLs', () => {
+  const valid={type:'url_citation',url:'https://example.com/',title:'Source',start_index:0,end_index:3};
+  assert.equal(normalizeCitation(valid,5).start,5);
+  for(const extra of [{url:'javascript:alert(1)'},{url:'data:text/html,bad'},{url:'https://user:secret@example.com/'},{start_index:-1},{end_index:0},{end_index:16001},{start_index:1.5},{url:'bad'}]) {
+    assert.equal(normalizeCitation({...valid,...extra}),null);
+  }
+});
+
+test('answer formatter creates semantic text and clickable citations without executing HTML', () => {
+  class Node {
+    constructor(tag,text=''){this.tagName=tag.toUpperCase();this.children=[];this._text=text;this.attrs={};}
+    appendChild(node){this.children.push(node);return node;}
+    append(...nodes){nodes.forEach(n=>this.appendChild(n));}
+    setAttribute(key,value){this.attrs[key]=value;}
+    set textContent(text){this._text=text;this.children=[];}
+    get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
+  }
+  const document={createElement:tag=>new Node(tag),createTextNode:text=>new Node('#text',text)};
+  const element=(tag,className,text)=>{const n=document.createElement(tag);n.className=className;if(text!==undefined)n.textContent=text;return n;};
+  const context=vm.createContext({document,element,URL});
+  const client=fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
+  vm.runInContext(client.slice(client.indexOf('  function safeLink('),client.indexOf('  function render() {')),context);
+  const text='## Today\n\n**Confirmed** <img src=x onerror=alert(1)> \uE200cite\uE202turn0search0\uE201\n\n- One\n- Two\n\n[Safe](https://example.com) [Bad](javascript:alert(1))\n\n```\n<script>bad()</script>\n```';
+  const start=text.indexOf('\uE200'),end=text.indexOf('\uE201')+1;
+  const result=context.renderRichText(text,[{url:'https://example.com/source',title:'Source',start,end}]);
+  const all=[];const walk=n=>{all.push(n);n.children.forEach(walk);};walk(result);
+  for(const tag of ['H3','STRONG','UL','LI','PRE','CODE','A']) assert.ok(all.some(n=>n.tagName===tag),tag);
+  assert.ok(!all.some(n=>['IMG','SCRIPT'].includes(n.tagName)));
+  assert.ok(result.textContent.includes('<img src=x onerror=alert(1)>'));
+  assert.ok(!result.textContent.includes('turn0search0'));
+  const links=all.filter(n=>n.tagName==='A');assert.equal(links.length,2);
+  assert.equal(links[0].href,'https://example.com/source');assert.equal(links[0].textContent,'[1]');
+  assert.ok(links.every(n=>n.rel==='noopener noreferrer'&&n.referrerPolicy==='no-referrer'));
+  assert.equal(context.safeLink('javascript:alert(1)','x'),null);
 });
