@@ -5,7 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { createVaishaHandler, normalizeMessages, normalizeCitation, readEvents } = require('./vaisha');
+const { createVaishaHandler, normalizeMessages, normalizeAttachment, normalizeCitation, readEvents } = require('./vaisha');
 const ACCOUNT = 'a'.repeat(64), SESSION = 'session-for-test';
 const message = content => ({ role:'user', content });
 const request = (extra = {}) => ({ accountId:ACCOUNT, sessionToken:SESSION, messages:[message('Hello')], ...extra });
@@ -185,7 +185,7 @@ test('Vaisha integration stays lazy and clears in-memory text at privacy boundar
     assert.match(index.slice(at,at+2300),/VaultlixVaisha\?\.reset\(\)/);
   }
   assert.match(index.slice(index.indexOf('function activateAppLock('),index.indexOf('function quickLockFromHeader(')),/reset\(\{ preserveHistory:true \}\)/);
-  assert.match(serverSource,/pathname === '\/api\/vaisha\/chat'\) return 128 \* 1024/);
+  assert.match(serverSource,/authenticateAccountSession\(id,token\) \? 8 \* 1024 \* 1024 : 128 \* 1024/);
   assert.match(serverSource,/return handleVaisha\(\{ path, method, data:d, res, ip \}\)/);
 });
 
@@ -347,4 +347,28 @@ test('Vaisha inbox entry opens the same AI chat, supports search and stays out o
   c.vaultSearchQuery='unrelated-person';c.renderVaultList();assert.match(body.innerHTML,/No matches/);
   c.currentVaultListMode='calls';c.renderVaultList();assert.equal(body.innerHTML,'calls only');
   c.loadAccountState=()=>null;c.renderVaultList();assert.doesNotMatch(body.innerHTML,/Chat with Vaisha AI/);
+});
+
+
+test('image and PDF inputs are bounded, signature checked and attached only to the final user turn', async t => {
+  const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF').toString('base64');
+  const attachment={name:'notes.pdf',data:pdf};
+  assert.equal(normalizeAttachment(attachment).type,'input_file');
+  for(const value of [{name:'x.svg',data:'data:image/svg+xml;base64,PHN2Zz4='},{name:'fake.pdf',data:'data:application/pdf;base64,aGVsbG8='},{name:'x.jpg',data:'https://example.com/image.jpg'}, {name:'x.pdf',data:'data:application/pdf;base64,'+'A'.repeat(8*1024*1024)}])assert.throws(()=>normalizeAttachment(value));
+  const h=await server(t);
+  const result=await h.post(request({attachment,messages:[message('Earlier'),{role:'assistant',content:'Answer'},message('Summarise the PDF')]}));
+  await result.text();assert.equal(result.status,200);
+  const body=JSON.parse(h.calls[0].opts.body);assert.equal(body.store,false);assert.equal(body.tools,undefined);
+  assert.deepEqual(body.input[0],message('Earlier'));assert.equal(body.input.at(-1).content[1].file_data,pdf);
+  assert.equal(body.input.at(-1).content[1].filename,'notes.pdf');
+  const before=h.calls.length;assert.equal((await h.post(request({attachment:{name:'bad',data:'x'}}))).status,400);assert.equal(h.calls.length,before);
+});
+
+test('saved Vaisha history excludes original file data and keeps only attachment metadata', () => {
+  const source=fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
+  const context=vm.createContext({safeLink:()=>null});
+  vm.runInContext(source.slice(source.indexOf('  function normalizeHistory('),source.indexOf('  function persistHistory(')),context);
+  const saved=context.normalizeHistory([{user:'Question',assistant:'Reply',state:'complete',attachments:[{name:'selected.pdf',mime:'application/pdf',data:'secret original file',file:{bytes:'secret'}}]}]);
+  assert.ok(!JSON.stringify(saved).includes('secret'));
+  assert.deepEqual(JSON.parse(JSON.stringify(saved[0].attachments)),[{name:'selected.pdf',mime:'application/pdf'}]);
 });

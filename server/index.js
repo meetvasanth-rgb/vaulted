@@ -23,6 +23,7 @@ const { SafetyStore } = require('./safety-store');
 const { guardedSocketTask } = require('./socket-task');
 const { buildHistoryPage } = require('./history-page');
 const { createVaishaHandler } = require('./vaisha');
+const { createVaishaVoiceHandler } = require('./vaisha-voice');
 const { repairPollRestoreWindow } = require('./poll-restore-window');
 let safetyStore;
 const { StatusStore } = require('./status-store');
@@ -59,6 +60,7 @@ const handleVaisha = createVaishaHandler({
   authenticate:authenticateAccountSession,
   rateLimited,
 });
+const handleVaishaVoice = createVaishaVoiceHandler({apiKey:OPENAI_API_KEY,authenticate:authenticateAccountSession,rateLimited,model:process.env.OPENAI_VAISHA_VOICE_MODEL || 'gpt-realtime-mini'});
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '';
 if (ADMIN_KEY && ADMIN_KEY.length < 32) console.warn('ADMIN_KEY is shorter than 32 characters — replace it with a stronger key.');
 // Named rooms are meant to persist for 4 days of inactivity, one-time
@@ -3350,7 +3352,11 @@ const BODY_LIMIT_DEFAULT = 8 * 1024;
 const ACCOUNT_BUNDLE_MAX_BYTES = 8 * 1024 * 1024;
 const BODY_LIMIT_ACCOUNT_BUNDLE_AUTHENTICATED = ACCOUNT_BUNDLE_MAX_BYTES + 256 * 1024;
 function bodyLimitFor(pathname, req) {
-  if (pathname === '/api/vaisha/chat') return 128 * 1024;
+  if (pathname === '/api/vaisha/chat') {
+    const id=String(req?.headers?.['x-vaultlix-account'] || ''), token=String(req?.headers?.['x-vaultlix-session'] || '');
+    return validAccountId(id) && authenticateAccountSession(id,token) ? 8 * 1024 * 1024 : 128 * 1024;
+  }
+  if (pathname === '/api/vaisha/voice/start') return 128 * 1024;
   if (pathname === '/api/account/sync' || pathname === '/api/account/recovery-code') {
     const accountId = String(req?.headers?.['x-vaultlix-account'] || '');
     const sessionToken = String(req?.headers?.['x-vaultlix-session'] || '');
@@ -3576,6 +3582,7 @@ async function dispatchApi(path, method, d, p, res, ip, headers) {
 }
 
 async function api(path, method, d, p, res, ip, headers, transactionClient = null) {
+  if (path === '/api/vaisha/voice/start' || path === '/api/vaisha/voice/end') return handleVaishaVoice({path,method,data:d,res,ip});
   if (path === '/api/vaisha/chat' || path === '/api/vaisha/status') {
     return handleVaisha({ path, method, data:d, res, ip });
   }

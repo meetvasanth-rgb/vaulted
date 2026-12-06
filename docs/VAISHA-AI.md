@@ -1,6 +1,6 @@
 # Vaisha AI chat
 
-Vaisha is an optional, text-only OpenAI assistant. Its floating button appears
+Vaisha is an optional OpenAI assistant with text, image/PDF analysis and live voice. Its floating button appears
 above the right side of the inbox navigation. The chat UI and stylesheet load
 only when opened, keeping them out of the app's startup path.
 
@@ -38,7 +38,7 @@ rate-limit window, and 100 per IP per hour, using the existing shared Redis
 limiter with local fallback. Each process permits eight active generations
 and one per account. Failed upstream attempts may consume request allowance.
 Inputs are capped at 4,000 characters per user message, 19 alternating
-messages, 24,000 total input characters and a 128 KiB HTTP body. Context drops
+messages, 24,000 total input characters and a 128 KiB unauthenticated body limit and an 8 MiB limit for chat requests authenticated in headers. Context drops
 old complete pairs rather than breaking conversation ordering. Incomplete
 or stopped replies are excluded from later context.
 
@@ -62,3 +62,16 @@ This first version needs a web/server deployment, not new native builds.
 After deployment verify status with a signed-in account, send one ordinary test question, check streaming and Stop, and test
 App Lock/sign-out. Missing model access, billing or API permissions must be
 resolved in the OpenAI project without exposing the API key to the client.
+
+
+## Attachments
+
+One JPEG, PNG, WebP image or PDF up to 5 MB may be selected, previewed and removed before Send. Images are redrawn to a maximum 2048px JPEG before upload, stripping original image metadata. PDF content is sent inline to Responses as `input_file`; images use `input_image`. There is no Files API upload, attachment URL fetch, object-store write or saved original. The server validates base64 length, type and signature. Only the final user turn receives the attachment; web search is disabled for that request to avoid sending file contents to search providers. History retains only name/type and the AI answer. Further file inspection requires reattaching the file. Provider policies still apply.
+
+## Live voice
+
+`POST /api/vaisha/voice/start` requires an account session, a browser SDP audio offer and a random handle. The server exchanges the offer through `/v1/realtime/calls` using the existing OpenAI key. The key never reaches the browser. Default model is `gpt-realtime-mini`, overridable with `OPENAI_VAISHA_VOICE_MODEL`; voice is `marin`. The browser streams microphone audio and receives speech through WebRTC. No text history, attachments or contacts are sent, and no audio/transcript is saved by Vaultlix. Voice has no search tools; use text chat for web research.
+
+Controls include start, mute/unmute, resume playback and end. Closing Vaisha, App Lock, navigation, an app background transition, an active messenger call or page exit tears down media tracks. Client and server cap sessions at five minutes; the server sends authenticated hangup requests on expiry/cancellation. Limits are two starts/account/minute, ten/account/day, twenty/IP/hour, one session/account and four sessions/process. Provider records and active-call handles exist in process memory only. Multiple server replicas would require shared call routing before scaling this feature. A server restart loses its hangup timer; the browser still closes its peer connection at its own deadline.
+
+Microphone permission and physical-device audio routing must be tested on iOS and Android. Model access/billing must support Realtime. Automated tests use mocked provider/media objects and do not verify live microphone audio or spend OpenAI credits.
