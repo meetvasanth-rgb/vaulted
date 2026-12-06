@@ -415,7 +415,7 @@
       if (!usable() || statusController !== request) return;
       if (!response.ok) throw new Error(data.error || 'Sign in again to use Vaisha.');
       configured = data.configured === true;
-      statusLine.textContent = configured ? `Up to ${Number(data.dailyLimit) || 50} requests per 24 hours · Web search available` : 'Vaisha is temporarily unavailable. Please try again later.';
+      statusLine.textContent = configured ? `Up to ${Number(data.dailyLimit) || 50} requests per 24 hours` : 'Vaisha is temporarily unavailable. Please try again later.';
     } catch (error) {
       if (usable() && statusController === request) statusLine.textContent = error.name === 'AbortError' ? 'Vaisha could not connect. Close and reopen to retry.' : 'Vaisha is unavailable. Check your connection or sign in again.';
     } finally { clearTimeout(timer); if (usable()) render(); }
