@@ -70,10 +70,10 @@
       }
       if (action === 'stop') { cancelReply(); render(); }
       if (action === 'info') {
-        infoBox.hidden = !infoBox.hidden;
-        panel.querySelector('.vaisha-head [data-action="info"]').setAttribute('aria-expanded', String(!infoBox.hidden));
+        setInfoOpen(infoBox.hidden);
+      } else if (!infoBox.hidden && !infoBox.contains(event.target)) {
+        setInfoOpen(false);
       }
-
     });
     panel.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); close(); }
@@ -98,6 +98,11 @@
     window.visualViewport?.addEventListener('scroll', viewport);
     window.addEventListener('resize', viewport);
     panel._updateViewport = viewport;
+  }
+
+  function setInfoOpen(open) {
+    infoBox.hidden = !open;
+    panel.querySelector('.vaisha-head [data-action="info"]').setAttribute('aria-expanded', String(open));
   }
 
   function updateControls() {
@@ -238,7 +243,7 @@
     panel._background = document.querySelector('.screen.active');
     if (panel._background) panel._background.inert = true;
     document.body.classList.add('vaisha-open');
-    errorBox.hidden = true; infoBox.hidden = true;
+    errorBox.hidden = true; setInfoOpen(false);
     configured = false; statusLine.textContent = 'Connecting to Vaisha…'; render();
     panel.querySelector('[data-action="close"]').focus({ preventScroll:true });
     statusController?.abort();
