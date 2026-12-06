@@ -20,19 +20,16 @@ only when opened, keeping them out of the app's startup path.
 account session. Opening Vaisha immediately shows the composer. The information
 panel, opened using the header’s info button, explains that messages go to OpenAI.
 No separate agreement step or stored consent flag is used. Opening the panel
-does not call OpenAI; only sending a message does. Transcripts and drafts are
-not persisted in storage, account bundles or native caches.
+does not call OpenAI; only sending a message does. The latest 30 exchanges are retained in a device-local, account-scoped AES-GCM encrypted history. They are excluded from account bundles and server sync. Unsent drafts are not retained.
 
 Web search may send derived search queries to OpenAI’s search providers. Opening a source link visits an external website. No device location is attached automatically.
 
-Conversation text is kept in page memory. New chat, App Lock, session
-replacement, sign-out, Emergency Exit and reload clear it. Closing Vaisha
-retains completed turns in memory while the app remains open. Closing or
+Closing Vaisha retains its latest 30 exchanges. Reload and unlocking restore the encrypted device-local copy. App Lock clears the rendered/in-memory conversation but preserves that encrypted copy. New chat, session replacement, sign-out and Emergency Exit clear both copies. Pending writes are invalidated on deletion to prevent old snapshots returning. Closing or
 backgrounding the view stops any active generation. OpenAI may retain data
 under its own policies; clearing the local chat does not delete provider data.
 
 The server forwards no room, group or contact data. It does not store or log
-AI prompts/replies. Ordinary infrastructure logs and account activity and
+AI prompts/replies on the server. Ordinary infrastructure logs and account activity and
 rate-limit metadata remain subject to their existing policies. The Privacy
 Policy and Terms distinguish this flow from person-to-person E2E messaging.
 

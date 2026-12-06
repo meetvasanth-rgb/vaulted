@@ -4,6 +4,7 @@
   const MAX_USER_CHARS = 4000;
   let panel, list, composer, input, send, stop, errorBox, infoBox, statusLine;
   let bridge, owner = null, turns = [], controller = null, configured = false;
+  let historyLoaded = false;
   let generation = 0, statusController = null, paintQueued = false;
   const identity = () => bridge?.getAccount?.();
   const usable = () => {
@@ -21,7 +22,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=7';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=8';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -37,7 +38,7 @@
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
       <p>Vaisha can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
       <p>Only text you send here goes through Vaultlix’s server to OpenAI. Vaisha cannot read your private chats, hidden chats or contacts.</p>
-      <p>Vaultlix does not save these AI messages to your account. They stay in memory until you start a new chat, lock or reload the app, or sign out. Clearing here does not delete any records OpenAI may retain under its policies.</p>
+      <p>Vaultlix does not save these AI messages to your account. Your latest 30 exchanges are saved encrypted on this device so you can return to them. App Lock hides the conversation. New chat, sign-out or Emergency Exit clears this local history. Clearing here does not delete any records OpenAI may retain under its policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
     </div>
     <div class="vaisha-status" role="status"></div>
@@ -71,7 +72,7 @@
       }
       if (action === 'close') close();
       if (action === 'new' && (!turns.length || confirm('Clear this Vaisha conversation and start a new chat?'))) {
-        cancelReply(); turns = []; errorBox.hidden = true; render();
+        cancelReply(); turns = []; bridge?.clearHistory?.(); errorBox.hidden = true; render();
       }
       if (action === 'stop') { cancelReply(); render(); }
       if (action === 'info') {
@@ -283,6 +284,7 @@
     if (last?.state === 'pending') last.state = 'stopped';
     if (statusLine && configured) statusLine.textContent = 'Ready';
     if (panel) updateControls();
+    persistHistory();
   }
 
   async function submit() {
@@ -300,6 +302,7 @@
     const timeout = setTimeout(() => requestController.abort(), 70000);
     statusLine.textContent = 'Vaisha is replying…';
     render(); list.scrollTop = list.scrollHeight;
+    persistHistory();
     let reader;
     try {
       const response = await fetch('/api/vaisha/chat', {
@@ -356,16 +359,35 @@
       clearTimeout(timeout);
       await reader?.cancel().catch(() => {});
       reader?.releaseLock();
-      if (requestGeneration === generation) { controller = null; render(); }
+      if (requestGeneration === generation) { controller = null; persistHistory(); render(); }
     }
   }
 
+  function normalizeHistory(value) {
+    if (!Array.isArray(value)) return [];
+    return value.slice(-30).filter(turn => turn && typeof turn.user === 'string' && turn.user.length <= 4000
+      && typeof turn.assistant === 'string' && turn.assistant.length <= 16000).map(turn => ({
+      user:turn.user, assistant:turn.assistant,
+      state:['complete','stopped','error'].includes(turn.state) ? turn.state : 'stopped',
+      truncated:!!turn.truncated,
+      citations:(Array.isArray(turn.citations) ? turn.citations : []).slice(0,40).filter(c => c && safeLink(c.url,c.title)
+        && Number.isInteger(c.start) && Number.isInteger(c.end) && c.start >= 0 && c.end > c.start && c.end <= turn.assistant.length)
+        .map(c => ({url:c.url,title:String(c.title || '').slice(0,240),start:c.start,end:c.end})),
+    }));
+  }
+
+  function persistHistory() {
+    if (!owner || !historyLoaded || !bridge?.saveHistory) return;
+    // Snapshot before asynchronous encryption; a later New chat invalidates it.
+    const snapshot = normalizeHistory(turns);
+    Promise.resolve(bridge.saveHistory(snapshot)).catch(() => {});
+  }
+
   async function open(options) {
-    bridge = options;
-    const account = identity();
-    if (!account || bridge.isLocked()) return;
+    const account = options.getAccount?.();
+    if (!account || options.isLocked()) return;
     if (owner !== account.accountId) reset();
-    owner = account.accountId;
+    bridge = options; owner = account.accountId;
     setup();
     panel.hidden = false; panel._updateViewport();
     panel._background = document.querySelector('.screen.active');
@@ -378,6 +400,12 @@
     const request = statusController = new AbortController();
     const timer = setTimeout(() => request.abort(), 10000);
     try {
+      if (!historyLoaded) {
+        const saved = await bridge.loadHistory?.();
+        if (!usable() || statusController !== request) return;
+        turns = normalizeHistory(saved); historyLoaded = true;
+        render(); scrollToLatest();
+      }
       const response = await fetch('/api/vaisha/status', {
         method:'POST', cache:'no-store', credentials:'same-origin', signal:request.signal,
         headers:{ 'Content-Type':'application/json' },
@@ -401,8 +429,10 @@
     document.getElementById('vaisha-launch')?.focus({ preventScroll:true });
   }
 
-  function reset() {
-    close(); turns = []; owner = null; configured = false;
+  function reset({ preserveHistory = false } = {}) {
+    close();
+    if (!preserveHistory) bridge?.clearHistory?.();
+    turns = []; owner = null; configured = false; historyLoaded = false; bridge = null;
     if (list) list.replaceChildren();
     if (errorBox) { errorBox.textContent = ''; errorBox.hidden = true; }
   }

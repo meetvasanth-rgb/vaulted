@@ -180,10 +180,11 @@ test('Vaisha integration stays lazy and clears in-memory text at privacy boundar
   const serverSource = fs.readFileSync(path.join(__dirname,'index.js'),'utf8');
   assert.match(index,/onclick="openVaisha\(\)" aria-label="Ask Vaisha/);
   assert.doesNotMatch(index,/<script[^>]*src="\/vaisha\.js/);
-  for (const name of ['activateAppLock','signOutAnonymousAccount','clearReplacedAccountLocally','performEmergencyExit']) {
+  for (const name of ['signOutAnonymousAccount','clearReplacedAccountLocally','performEmergencyExit']) {
     const at = index.indexOf(`function ${name}(`);
     assert.match(index.slice(at,at+2300),/VaultlixVaisha\?\.reset\(\)/);
   }
+  assert.match(index.slice(index.indexOf('function activateAppLock('),index.indexOf('function quickLockFromHeader(')),/reset\(\{ preserveHistory:true \}\)/);
   assert.match(serverSource,/pathname === '\/api\/vaisha\/chat'\) return 128 \* 1024/);
   assert.match(serverSource,/return handleVaisha\(\{ path, method, data:d, res, ip \}\)/);
 });
@@ -280,4 +281,34 @@ test('answer formatter creates semantic text and clickable citations without exe
   assert.equal(links[0].href,'https://example.com/source');assert.equal(links[0].textContent,'[1]');
   assert.ok(links.every(n=>n.rel==='noopener noreferrer'&&n.referrerPolicy==='no-referrer'));
   assert.equal(context.safeLink('javascript:alert(1)','x'),null);
+});
+
+
+test('Vaisha encrypted device history restores safely and clearing defeats pending writes', async () => {
+  const {webcrypto}=require('node:crypto');
+  const client=fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8');
+  const storage=new Map();
+  let account={accountId:'a'.repeat(64),masterKey:Buffer.alloc(32,3).toString('base64url')};
+  const context=vm.createContext({
+    crypto:webcrypto,TextEncoder,TextDecoder,Uint8Array,
+    bytesToBase64UrlCompact:bytes=>Buffer.from(bytes).toString('base64url'),
+    base64UrlToBytes:value=>new Uint8Array(Buffer.from(value,'base64url')),
+    loadAccountState:()=>account,quickLockActive:false,
+    localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
+  });
+  vm.runInContext(client.slice(client.indexOf('async function aesEncryptJson('),client.indexOf('function loadAccountState(')),context);
+  vm.runInContext(client.slice(client.indexOf('const vaishaHistoryVersions ='),client.indexOf('let vaishaModulePromise =')),context);
+  const bridge=context.vaishaHistoryBridge(account);
+  const turns=[{user:'my retained question',assistant:'my retained answer',state:'complete',citations:[]}];
+  assert.equal(await bridge.saveHistory(turns),true);
+  const ciphertext=[...storage.values()][0];assert.ok(!ciphertext.includes('my retained'));
+  assert.deepEqual(JSON.parse(JSON.stringify(await bridge.loadHistory())),turns);
+  const pending=bridge.saveHistory(turns);bridge.clearHistory();await pending;
+  assert.equal(storage.size,0);assert.deepEqual(JSON.parse(JSON.stringify(await bridge.loadHistory())),[]);
+  await bridge.saveHistory(turns);
+  context.quickLockActive=true;assert.deepEqual(JSON.parse(JSON.stringify(await bridge.loadHistory())),[]);
+  context.quickLockActive=false;assert.deepEqual(JSON.parse(JSON.stringify(await bridge.loadHistory())),turns);
+  account={...account,accountId:'b'.repeat(64)};
+  assert.equal(await bridge.saveHistory(turns),false);assert.deepEqual(JSON.parse(JSON.stringify(await bridge.loadHistory())),[]);
+  const other=context.vaishaHistoryBridge(account);assert.deepEqual(JSON.parse(JSON.stringify(await other.loadHistory())),[]);
 });
