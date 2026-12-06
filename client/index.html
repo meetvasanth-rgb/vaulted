@@ -11945,7 +11945,7 @@ async function openVaisha() {
   try {
     if (!vaishaModulePromise) vaishaModulePromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/vaisha.js?v=6';
+      script.src = '/vaisha.js?v=7';
       script.onload = resolve;
       script.onerror = () => { script.remove(); vaishaModulePromise = null; reject(new Error('load')); };
       document.head.appendChild(script);

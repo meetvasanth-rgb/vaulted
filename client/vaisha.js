@@ -21,7 +21,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=6';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=7';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
