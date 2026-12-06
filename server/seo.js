@@ -55,14 +55,14 @@ const PAGES = {
   '/privacy': {
     screen: 's-privacy',
     title: 'Privacy Policy | Vaultlix',
-    description: 'How Vaultlix handles your data: no phone number, email address or real name is required, and messages are end-to-end encrypted so the server cannot read them.',
-    lastmod: '2026-09-16',
+    description: 'How Vaultlix handles private encrypted messaging, account data and optional Vaisha AI processing.',
+    lastmod: '2026-12-06',
   },
   '/terms': {
     screen: 's-terms',
     title: 'Terms of Service | Vaultlix',
     description: 'The terms for using Vaultlix, including acceptable use, abuse reports, legal process and how to contact us.',
-    lastmod: '2026-09-16',
+    lastmod: '2026-12-06',
   },
   '/faq': {
     screen: 's-faq',

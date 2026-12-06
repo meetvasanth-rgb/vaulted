@@ -1,0 +1,64 @@
+# Vaisha AI chat
+
+Vaisha is an optional, text-only OpenAI assistant. Its floating button appears
+above the right side of the inbox navigation. The chat UI and stylesheet load
+only when opened, keeping them out of the app's startup path.
+
+## Configuration
+
+- Reuses `OPENAI_API_KEY` (or the existing `OPENAI_API` alias) on the server.
+- `OPENAI_VAISHA_MODEL` optionally overrides the default `gpt-4.1-mini`.
+- Uses OpenAI's Responses API with streaming, `store:false`, no tools and
+  `max_output_tokens:1200`. This storage flag is not zero-data-retention.
+- If the API key is absent, authenticated users see an unavailable state.
+- No key, account identifier, private number, IP or session token is included
+  in the model input. Only bounded explicit AI conversation text is submitted.
+
+## Privacy and limits
+
+`POST /api/vaisha/status` and `POST /api/vaisha/chat` require a valid Vaultlix
+account session. Chat also requires consent version 1. The client remembers
+only this consent flag, scoped to the account, in localStorage. It does not
+persist transcripts or drafts in storage, account bundles or native caches.
+
+Conversation text is kept in page memory. New chat, App Lock, session
+replacement, sign-out, Emergency Exit and reload clear it. Closing Vaisha
+retains completed turns in memory while the app remains open. Closing or
+backgrounding the view stops any active generation. OpenAI may retain data
+under its own policies; clearing the local chat does not delete provider data.
+
+The server forwards no room, group or contact data. It does not store or log
+AI prompts/replies. Ordinary infrastructure logs and account activity and
+rate-limit metadata remain subject to their existing policies. The Privacy
+Policy and Terms distinguish this flow from person-to-person E2E messaging.
+
+Budgets are 10 requests per account per minute, 50 per account per 24-hour
+rate-limit window, and 100 per IP per hour, using the existing shared Redis
+limiter with local fallback. Each process permits eight active generations
+and one per account. Failed upstream attempts may consume request allowance.
+Inputs are capped at 4,000 characters per user message, 19 alternating
+messages, 24,000 total input characters and a 128 KiB HTTP body. Context drops
+old complete pairs rather than breaking conversation ordering. Incomplete
+or stopped replies are excluded from later context.
+
+Provider requests time out after 60 seconds and are aborted on client
+disconnect. Provider errors are replaced by fixed user-facing errors; keys,
+provider payloads, response identifiers and usage metadata are never streamed
+to the client. Replies render as text, not executable HTML.
+
+## Verification and rollout
+
+Run `node --test server/vaisha.test.js` with local socket access. Tests use a
+simulated provider and spend no OpenAI credits. They cover authentication,
+consent, input bounds, Unicode SSE chunks, storage settings, metadata
+exclusion, quota/capacity races, interruption, timeout and cancellation.
+
+Browser preview checks cover consent, streaming, Stop, New chat, failure
+states and a 390px layout. These do not substitute for physical-device or
+live-provider testing. No live OpenAI request has been made for this feature.
+
+This first version needs a web/server deployment, not new native builds.
+After deployment verify status with a signed-in account, explicitly accept
+consent, send one ordinary test question, check streaming and Stop, and test
+App Lock/sign-out. Missing model access, billing or API permissions must be
+resolved in the OpenAI project without exposing the API key to the client.

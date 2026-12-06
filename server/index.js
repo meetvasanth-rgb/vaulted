@@ -22,6 +22,7 @@ const { suggestionRequest: avatarSuggestionRequest, parseSuggestionResponse: par
 const { SafetyStore } = require('./safety-store');
 const { guardedSocketTask } = require('./socket-task');
 const { buildHistoryPage } = require('./history-page');
+const { createVaishaHandler } = require('./vaisha');
 const { repairPollRestoreWindow } = require('./poll-restore-window');
 let safetyStore;
 const { StatusStore } = require('./status-store');
@@ -52,6 +53,12 @@ const PORT = process.env.PORT || 3000;
 const PROCESS_STARTED_AT = Date.now();
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || process.env.OPENAI_API || '';
+const handleVaisha = createVaishaHandler({
+  apiKey:OPENAI_API_KEY,
+  model:process.env.OPENAI_VAISHA_MODEL || 'gpt-4.1-mini',
+  authenticate:authenticateAccountSession,
+  rateLimited,
+});
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '';
 if (ADMIN_KEY && ADMIN_KEY.length < 32) console.warn('ADMIN_KEY is shorter than 32 characters — replace it with a stronger key.');
 // Named rooms are meant to persist for 4 days of inactivity, one-time
@@ -3343,6 +3350,7 @@ const BODY_LIMIT_DEFAULT = 8 * 1024;
 const ACCOUNT_BUNDLE_MAX_BYTES = 8 * 1024 * 1024;
 const BODY_LIMIT_ACCOUNT_BUNDLE_AUTHENTICATED = ACCOUNT_BUNDLE_MAX_BYTES + 256 * 1024;
 function bodyLimitFor(pathname, req) {
+  if (pathname === '/api/vaisha/chat') return 128 * 1024;
   if (pathname === '/api/account/sync' || pathname === '/api/account/recovery-code') {
     const accountId = String(req?.headers?.['x-vaultlix-account'] || '');
     const sessionToken = String(req?.headers?.['x-vaultlix-session'] || '');
@@ -3568,6 +3576,9 @@ async function dispatchApi(path, method, d, p, res, ip, headers) {
 }
 
 async function api(path, method, d, p, res, ip, headers, transactionClient = null) {
+  if (path === '/api/vaisha/chat' || path === '/api/vaisha/status') {
+    return handleVaisha({ path, method, data:d, res, ip });
+  }
   if (path === '/api/announcement-thumbnail' && method === 'GET') {
     const id = String(p.get('id') || '');
     const expiresAt = Number(p.get('exp'));

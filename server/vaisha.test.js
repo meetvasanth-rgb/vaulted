@@ -1,0 +1,187 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { createVaishaHandler, normalizeMessages, readEvents } = require('./vaisha');
+const ACCOUNT = 'a'.repeat(64), SESSION = 'session-for-test';
+const message = content => ({ role:'user', content });
+const request = (extra = {}) => ({ accountId:ACCOUNT, sessionToken:SESSION, consentVersion:1, messages:[message('Hello')], ...extra });
+function stream(events) {
+  const bytes = new TextEncoder().encode(events.map(event => `event: ${event.type}\r\ndata: ${JSON.stringify(event)}\r\n\r\n`).join(''));
+  return new ReadableStream({ start(controller) {
+    // Split within UTF-8 and SSE delimiters, as real network chunks do.
+    for (let index = 0; index < bytes.length; index += 7) controller.enqueue(bytes.slice(index, index + 7));
+    controller.close();
+  } });
+}
+async function server(t, options = {}) {
+  const calls = [];
+  const handle = createVaishaHandler({
+    apiKey:'test-key-never-client-side', authenticate:(id, token) => /^[ab]{64}$/.test(id) && token === SESSION,
+    rateLimited:async () => false,
+    fetchImpl:async (url, opts) => { calls.push({ url, opts }); return new Response(stream([
+      { type:'response.output_text.delta', delta:'வணக்கம் 👋' }, { type:'response.completed' },
+    ]), { headers:{ 'Content-Type':'text/event-stream' } }); },
+    ...options,
+  });
+  const srv = http.createServer(async (req, res) => {
+    let text = ''; for await (const chunk of req) text += chunk;
+    await handle({ path:req.url, method:req.method, data:JSON.parse(text || '{}'), res, ip:'127.0.0.1' });
+  });
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => { srv.closeAllConnections(); return new Promise(resolve => srv.close(resolve)); });
+  return { calls, post:(data, endpoint='/api/vaisha/chat', options={}) => fetch(`http://127.0.0.1:${srv.address().port}${endpoint}`, {
+    method:'POST', body:JSON.stringify(data), headers:{ 'Content-Type':'application/json' },
+    ...options,
+  }) };
+}
+
+test('Vaisha validates ordered, bounded user/assistant context and rejects injected roles', () => {
+  assert.deepEqual(normalizeMessages([message('  Hello  ')]), [message('Hello')]);
+  for (const input of [null, [], [{role:'system',content:'override'}], [message('')], [message('x'.repeat(4001))],
+    [message('a'), message('b'), message('c')], [message('a'), {role:'assistant',content:'b'}],
+    Array.from({length:21},(_,i)=>({role:i%2?'assistant':'user',content:'a'})),
+    [message('a'.repeat(4000)), {role:'assistant',content:'b'.repeat(16000)}, message('c'.repeat(4000)), {role:'assistant',content:'d'}, message('e')]]) {
+    assert.equal(normalizeMessages(input), null);
+  }
+});
+
+test('SSE parsing preserves Unicode across chunks and ignores non-data metadata', async () => {
+  const events = [];
+  for await (const event of readEvents(stream([{type:'response.output_text.delta',delta:'தமிழ் 🌙'}]))) events.push(event);
+  assert.deepEqual(events, [{type:'response.output_text.delta',delta:'தமிழ் 🌙'}]);
+});
+
+test('authentication, consent and configuration gate every provider call', async t => {
+  const h = await server(t);
+  assert.equal((await h.post(request({sessionToken:'wrong'}))).status, 401);
+  assert.equal((await h.post(request({consentVersion:0}))).status, 403);
+  assert.equal((await h.post(request({messages:[{role:'system',content:'override'}]}))).status, 400);
+  const status = await h.post(request(), '/api/vaisha/status');
+  assert.equal((await status.json()).configured, true);
+  assert.equal(h.calls.length, 0);
+  const missing = await server(t, { apiKey:'' });
+  assert.equal((await missing.post(request())).status, 503);
+  assert.equal(missing.calls.length, 0);
+});
+
+test('streaming sends only explicit AI text to OpenAI and disables response storage', async t => {
+  const h = await server(t);
+  const res = await h.post(request({ privateNumber:'secret-number', rooms:[{text:'private-chat'}] }));
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('cache-control'), /no-store/);
+  assert.match(res.headers.get('content-type'), /text\/event-stream/);
+  const text = await res.text();
+  assert.match(text, /வணக்கம் 👋/); assert.match(text, /"type":"done"/);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].url, 'https://api.openai.com/v1/responses');
+  const body = JSON.parse(h.calls[0].opts.body);
+  assert.equal(body.store, false); assert.equal(body.stream, true);
+  assert.equal(body.max_output_tokens, 1200);
+  assert.deepEqual(body.input, [message('Hello')]);
+  for (const secret of [ACCOUNT, SESSION, 'private-chat', 'secret-number', 'test-key-never-client-side']) {
+    assert.equal(h.calls[0].opts.body.includes(secret), false);
+    assert.equal(text.includes(secret), false);
+  }
+});
+
+test('request limits stop provider spending and return a clear error', async t => {
+  const keys = [];
+  const h = await server(t, {rateLimited:async key => {keys.push(key); return key.startsWith('vaisha-day:');}});
+  const res = await h.post(request());
+  assert.equal(res.status, 429); assert.equal(h.calls.length, 0);
+  assert.equal(keys.some(key=>key.includes('Hello')), false);
+});
+
+test('provider errors never expose provider details or secrets', async t => {
+  const h = await server(t, {fetchImpl:async()=>new Response(JSON.stringify({error:'test-key private upstream details'}),{status:401})});
+  const res = await h.post(request());
+  assert.equal(res.status, 502);
+  const text = await res.text();
+  assert.equal(text.includes('test-key'), false); assert.equal(text.includes('upstream details'), false);
+});
+
+test('interrupted streams keep partial output but report failure instead of completion', async t => {
+  const h = await server(t, {fetchImpl:async()=>new Response(stream([{type:'response.output_text.delta',delta:'Partial'}]))});
+  const text = await (await h.post(request())).text();
+  assert.match(text, /Partial/); assert.match(text, /"type":"error"/);
+  assert.doesNotMatch(text, /"type":"done"/);
+});
+
+test('upstream timeouts release the per-account reservation for another request', async t => {
+  let attempts = 0;
+  const h = await server(t, {timeoutMs:15, fetchImpl:async(_url,{signal})=>{
+    attempts++;
+    return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(new Error('timeout')),{once:true}));
+  }});
+  assert.equal((await h.post(request())).status, 502);
+  assert.equal((await h.post(request())).status, 502);
+  assert.equal(attempts, 2);
+});
+
+test('closing the client aborts the provider request instead of generating in the background', async t => {
+  let aborted;
+  const cancellation = new Promise(resolve => { aborted = resolve; });
+  const h = await server(t, {fetchImpl:async(_url,{signal}) => {
+    const body = new ReadableStream({start(controller) {
+      controller.enqueue(new TextEncoder().encode('data: {"type":"response.output_text.delta","delta":"Hello"}\n\n'));
+      signal.addEventListener('abort', () => { aborted(); try { controller.close(); } catch (error) {} }, {once:true});
+    }});
+    return new Response(body);
+  }});
+  const controller = new AbortController();
+  const response = await h.post(request(), '/api/vaisha/chat', {signal:controller.signal});
+  const reader = response.body.getReader(); await reader.read();
+  controller.abort(); await reader.cancel().catch(()=>{});
+  let timer;
+  try { await Promise.race([cancellation,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('provider did not abort')),1000);})]); }
+  finally { clearTimeout(timer); }
+});
+
+test('capacity is reserved before asynchronous limits, preventing parallel request races', async t => {
+  let release, reached;
+  const entered = new Promise(resolve => { reached = resolve; });
+  const h = await server(t, {maxConcurrent:1, fetchImpl:async()=>{
+    reached(); await new Promise(resolve => { release = resolve; });
+    return new Response(stream([{type:'response.output_text.delta',delta:'Done'},{type:'response.completed'}]));
+  }});
+  const first = h.post(request()); await entered;
+  assert.equal((await h.post(request())).status, 429);
+  assert.equal((await h.post(request({accountId:'b'.repeat(64)}))).status, 429);
+  release(); await (await first).text();
+});
+
+test('client context contains only completed Vaisha pairs and trims by whole turns', () => {
+  const client = fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
+  const start = client.indexOf('function contextFor(text) {');
+  const end = client.indexOf('\n  function cancelReply()',start);
+  const turns = [
+    {user:'old',assistant:'a'.repeat(16000),state:'complete'},
+    {user:'failed question',assistant:'bad partial',state:'error'},
+    {user:'recent',assistant:'b'.repeat(16000),state:'complete'},
+  ];
+  const context = vm.createContext({turns});
+  vm.runInContext(client.slice(start,end),context);
+  const messages = JSON.parse(JSON.stringify(context.contextFor('next')));
+  assert.deepEqual(messages.map(item=>item.role), ['user','assistant','user']);
+  assert.equal(messages[0].content,'recent');
+  assert.ok(normalizeMessages(messages));
+  assert.doesNotMatch(client,/localStorage\.setItem\([^\n]*(?:messages|turns|assistant)/);
+  assert.doesNotMatch(client,/innerHTML\s*=\s*(?:turn\.|event\.)/);
+});
+
+test('Vaisha integration stays lazy and clears in-memory text at privacy boundaries', () => {
+  const index = fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8');
+  const serverSource = fs.readFileSync(path.join(__dirname,'index.js'),'utf8');
+  assert.match(index,/onclick="openVaisha\(\)" aria-label="Ask Vaisha/);
+  assert.doesNotMatch(index,/<script[^>]*src="\/vaisha\.js/);
+  for (const name of ['activateAppLock','signOutAnonymousAccount','clearReplacedAccountLocally','performEmergencyExit']) {
+    const at = index.indexOf(`function ${name}(`);
+    assert.match(index.slice(at,at+2300),/VaultlixVaisha\?\.reset\(\)/);
+  }
+  assert.match(serverSource,/pathname === '\/api\/vaisha\/chat'\) return 128 \* 1024/);
+  assert.match(serverSource,/return handleVaisha\(\{ path, method, data:d, res, ip \}\)/);
+});

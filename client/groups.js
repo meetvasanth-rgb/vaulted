@@ -717,6 +717,7 @@ async function openPrivateGroup(id) {
   const state = loadAccountState();
   if (state && hasPrivateGroupKeys(group)) await restorePrivateGroupHistory(group, state);
   if (quickLockActive) return;
+  if (document.getElementById('vaisha-panel')?.hidden === false) window.VaultlixVaisha?.close();
   stopViewportMedia(document.getElementById('chat-body'));
   const body = document.getElementById('group-chat-body');
   beginLatestConversationOpen(body, privateGroupCacheCode(id));
