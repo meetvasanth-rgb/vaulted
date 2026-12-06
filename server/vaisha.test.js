@@ -79,7 +79,7 @@ test('streaming sends only explicit AI text to OpenAI and disables response stor
   assert.equal(h.calls[0].url, 'https://api.openai.com/v1/responses');
   const body = JSON.parse(h.calls[0].opts.body);
   assert.equal(body.store, false); assert.equal(body.stream, true);
-  assert.equal(body.max_output_tokens, 1200);
+  assert.equal(body.max_output_tokens, 1800);
   assert.deepEqual(body.tools,[{type:'web_search',external_web_access:true,search_context_size:'low'}]);
   assert.equal(body.tool_choice,'auto'); assert.equal(body.max_tool_calls,2);
   assert.match(body.instructions,/Current UTC date: \d{4}-\d{2}-\d{2}/);
@@ -281,6 +281,7 @@ test('answer formatter creates semantic text and clickable citations without exe
   assert.equal(links[0].href,'https://example.com/source');assert.equal(links[0].textContent,'[1]');
   assert.ok(links.every(n=>n.rel==='noopener noreferrer'&&n.referrerPolicy==='no-referrer'));
   assert.equal(context.safeLink('javascript:alert(1)','x'),null);
+  assert.ok(!context.renderRichText('Summary.\n\n```vaisha-weather\n{"temperature":27}\n```',[]).textContent.includes('temperature'));
   const numbered=context.renderRichText('1. **First**\n\nExplanation one.\n\n2. **Second**\n\nExplanation two.\n\n3. **Third**',[]);
   assert.deepEqual(numbered.children.filter(n=>n.tagName==='OL').map(n=>n.attrs.start),['1','2','3']);
   const repeated=context.renderRichText('1. First\n\nExplanation.\n\n1. Second\n\nDetails.\n\n1. Third',[]);
@@ -366,9 +367,30 @@ test('image and PDF inputs are bounded, signature checked and attached only to t
 
 test('saved Vaisha history excludes original file data and keeps only attachment metadata', () => {
   const source=fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
-  const context=vm.createContext({safeLink:()=>null});
+  const context=vm.createContext({safeLink:()=>null,normalizeWeatherCard:()=>null});
   vm.runInContext(source.slice(source.indexOf('  function normalizeHistory('),source.indexOf('  function persistHistory(')),context);
   const saved=context.normalizeHistory([{user:'Question',assistant:'Reply',state:'complete',attachments:[{name:'selected.pdf',mime:'application/pdf',data:'secret original file',file:{bytes:'secret'}}]}]);
   assert.ok(!JSON.stringify(saved).includes('secret'));
   assert.deepEqual(JSON.parse(JSON.stringify(saved[0].attachments)),[{name:'selected.pdf',mime:'application/pdf'}]);
+});
+
+test('weather cards stream only after web search and a matching source',async t=>{
+ const observedAt=new Date().toISOString().slice(0,16),url='https://example.com/weather';
+ const weather={units:'celsius',city:'Mumbai, India',observedAt,temperature:27,condition:'clear',sourceUrl:url,hours:[]};
+ const answer='It is a clear evening.\n\n```vaisha-weather\n'+JSON.stringify(weather)+'\n```';
+ const run=async search=>{
+  const events=[...(search?[{type:'response.web_search_call.searching'},{type:'response.output_item.done',output_index:0,item:{type:'web_search_call',action:{sources:[{url}]}}}]:[]),{type:'response.output_text.delta',output_index:1,content_index:0,delta:answer},{type:'response.completed'}];
+  const h=await server(t,{fetchImpl:async()=>new Response(stream(events))});return (await h.post(request())).text();
+ };
+ assert.match(await run(true),/"type":"weather"/);assert.doesNotMatch(await run(false),/"type":"weather"/);
+});
+
+test('confirmed voice transcript submits automatically without requiring another send',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
+ const start=source.indexOf('onTranscript:text=>{'),end=source.indexOf('\n      }});',start);
+ const body=source.slice(start+'onTranscript:text=>{'.length,end).trim().replace(/\}$/,'');
+ let calls=0;const input={value:'',dispatchEvent(){}};
+ const c=vm.createContext({text:'A spoken question',input,usable:()=>true,statusLine:{},Event:class{},submit:()=>calls++});
+ vm.runInContext("(()=>{"+body+"})()",c);assert.equal(input.value,'A spoken question');assert.equal(calls,1);
+ c.usable=()=>false;vm.runInContext("(()=>{"+body+"})()",c);assert.equal(calls,1);
 });

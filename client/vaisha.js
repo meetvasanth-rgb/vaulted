@@ -23,7 +23,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=14';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=15';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -39,7 +39,7 @@
     </header>
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
       <p>Vaisha can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
-      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Live voice streams microphone audio to OpenAI while connected and does not receive your text history or files. Live voice is not recorded or saved by Vaultlix. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. You can review and edit the resulting text before sending your question. Cancel discards an unsent recording. Audio recordings are not saved in history. Vaisha cannot read your private chats, hidden chats or contacts.</p>
+      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Live voice streams microphone audio to OpenAI while connected and does not receive your text history or files. Live voice is not recorded or saved by Vaultlix. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. Vaisha cannot read your private chats, hidden chats or contacts.</p>
       <p>Vaultlix does not save these AI messages to your account. Your latest 30 exchanges are saved encrypted on this device so you can return to them. App Lock hides the conversation. New chat, sign-out or Emergency Exit clears this local history. Clearing here does not delete any records OpenAI may retain under its policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
     </div>
@@ -62,7 +62,7 @@
         <span class="vaisha-recording-time">0:00</span>
         <span class="vaisha-sr vaisha-recording-status" role="status"></span>
         <button type="button" class="vaisha-record-stop vaisha-composer-icon" data-action="dictation-stop" aria-label="Stop recording"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg></button>
-        <button type="button" data-action="dictation-send" aria-label="Transcribe recording" title="Convert recording to text">↑</button>
+        <button type="button" data-action="dictation-send" aria-label="Send voice message" title="Send voice message">↑</button>
       </div>
     </form>
     <footer class="vaisha-footer">AI can make mistakes. Check important information.</footer>`;
@@ -187,7 +187,7 @@
       if(!dictationModulePromise)dictationModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-dictation.js?v=1';script.onload=resolve;script.onerror=()=>{dictationModulePromise=null;script.remove();reject(new Error('Voice input could not load. Please try again.'));};document.head.appendChild(script);});
       await dictationModulePromise;if(!usable()||voiceActive)return;
       const account=identity();errorBox.hidden=true;input.blur();
-      await window.VaultlixVaishaDictation.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!voiceActive&&!bridge?.hasActiveCall?.(),onState:state=>{
+      await window.VaultlixVaishaDictation.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!document.hidden&&!voiceActive&&!bridge?.hasActiveCall?.(),onState:state=>{
         dictationActive=state.active;dictationPhase=state.phase;
         composer.classList.toggle('vaisha-recording',state.active);
         panel.querySelector('.vaisha-dictation-controls').hidden=!state.active;
@@ -195,11 +195,11 @@
         panel.querySelector('.vaisha-recording-time').textContent=state.phase==='processing'?'…':`${Math.floor((state.elapsed||0)/60)}:${String((state.elapsed||0)%60).padStart(2,'0')}`;
         panel.querySelector('[data-action="dictation-stop"]').disabled=state.phase!=='recording';
         const arrow=panel.querySelector('[data-action="dictation-send"]');arrow.disabled=!['recording','ready'].includes(state.phase);
-        arrow.setAttribute('aria-label',state.phase==='processing'?'Transcribing recording':'Transcribe recording');
+        arrow.setAttribute('aria-label',state.phase==='processing'?'Processing voice message':'Send voice message');
         if(!state.active){panel.querySelectorAll('.vaisha-waveform i').forEach(bar=>bar.style.height='3px');if(state.status&&usable())showError(state.status);}
         updateControls();scrollToLatest();
       },onLevels:levels=>{if(!usable())return;panel.querySelectorAll('.vaisha-waveform i').forEach((bar,i)=>bar.style.height=`${Math.round(3+levels[i]*25)}px`);},onTranscript:text=>{
-        if(!usable())return;input.value=(input.value+ (input.value?' ':'')+text).slice(0,4000);input.dispatchEvent(new Event('input'));statusLine.textContent='Review your message, then send';input.focus();
+        if(!usable())return;input.value=(input.value+ (input.value?' ':'')+text).slice(0,4000);input.dispatchEvent(new Event('input'));statusLine.textContent='Sending your voice question…';void submit();
       }});
     }catch(error){if(usable())showError(error.message||'Voice input could not start.');}
   }
@@ -212,7 +212,7 @@
       if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=1';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
       await voiceModulePromise;if(!usable())return;
       const account=identity();
-      await window.VaultlixVaishaVoice.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!bridge?.hasActiveCall?.(),onState:state=>{
+      await window.VaultlixVaishaVoice.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
         voiceActive=state.active;
         const bar=panel.querySelector('.vaisha-voice-bar');bar.hidden=!state.active;
         panel.querySelector('.vaisha-voice-status').textContent=state.status;
@@ -295,6 +295,7 @@
     marked += text.slice(cursor);
     // Hide unfinished/internal provider markers until their annotation arrives.
     marked = marked.replace(/\uE200[^\uE201]*\uE201/g, '').replace(/\uE200[^\uE201]*$/g, '');
+    marked = marked.replace(/```vaisha-weather[\s\S]*?(?:```|$)/g,'');
     const lines = marked.replace(/\r\n/g,'\n').split('\n');
     let paragraph = [], listNode = null, code = null, codeLines = [], orderedNext = 1;
     const flush = () => {
@@ -333,6 +334,46 @@
     flush();return body;
   }
 
+  function normalizeWeatherCard(value) {
+    if(!value||typeof value.city!=='string'||!value.city.trim()||value.city.length>100||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value.observedAt||'')||!safeLink(value.sourceUrl,''))return null;
+    const allowed=['clear','partly_cloudy','cloudy','rain','thunderstorm','snow','fog'];
+    const num=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max?v:null;
+    if(num(value.temperature,-90,65)===null||!allowed.includes(value.condition))return null;
+    return {city:value.city,observedAt:value.observedAt,condition:value.condition,temperature:value.temperature,high:num(value.high,-90,65),low:num(value.low,-90,65),rain:num(value.rain,0,100),wind:num(value.wind,0,400),humidity:num(value.humidity,0,100),sunset:/^\d{2}:\d{2}$/.test(value.sunset||'')?value.sunset:null,sourceUrl:value.sourceUrl,
+      hours:(Array.isArray(value.hours)?value.hours:[]).slice(0,6).filter(h=>h&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(h.time||'')&&num(h.temperature,-90,65)!==null&&allowed.includes(h.condition)).map(h=>({time:h.time,temperature:h.temperature,condition:h.condition}))};
+  }
+  function weatherCondition(code,night=false) {
+    return {clear:[night?'🌙':'☀️','Clear'],partly_cloudy:['🌤️','Partly cloudy'],cloudy:['☁️','Cloudy'],rain:['🌧️','Rain'],thunderstorm:['⛈️','Thunderstorms'],snow:['🌨️','Snow'],fog:['🌫️','Fog']}[code] || ['🌡️','Weather'];
+  }
+  function renderWeatherCard(weather) {
+    const card=element('section','vaisha-weather');card.setAttribute('aria-label',`Weather in ${weather.city}`);
+    card.appendChild(element('h3','',weather.city));
+    card.appendChild(element('p','vaisha-weather-time',`As of ${weather.observedAt.replace('T',' · ')} · local time`));
+    const hero=element('div','vaisha-weather-hero');
+    const temperature=element('strong','',`${Math.round(weather.temperature)}°C`);
+    const condition=weatherCondition(weather.condition,!!weather.sunset&&weather.observedAt.slice(11)>=weather.sunset),icon=element('span','vaisha-weather-icon',condition[0]);icon.setAttribute('aria-hidden','true');
+    hero.append(temperature,icon);card.appendChild(hero);
+    card.appendChild(element('p','vaisha-weather-condition',condition[1]));
+    if(weather.high!==null&&weather.low!==null)card.appendChild(element('p','vaisha-weather-range',`High ${Math.round(weather.high)}° · Low ${Math.round(weather.low)}°`));
+    const metrics=element('div','vaisha-weather-metrics');
+    for(const [label,value] of [['Rain chance',weather.rain===null?null:`${Math.round(weather.rain)}%`],['Wind',weather.wind===null?null:`${Math.round(weather.wind)} km/h`],['Humidity',weather.humidity===null?null:`${Math.round(weather.humidity)}%`],['Sunset',weather.sunset]]) {
+      if(value===null)continue;const cell=element('div');cell.append(element('span','',label),element('strong','',value));metrics.appendChild(cell);
+    }
+    if(metrics.children.length)card.appendChild(metrics);
+    if(weather.hours.length) {
+      card.appendChild(element('p','vaisha-weather-hour-label','Hourly forecast · local time'));
+      const hours=element('div','vaisha-weather-hours');hours.tabIndex=0;hours.setAttribute('aria-label','Hourly forecast');
+      for(const hour of weather.hours) {
+        const cell=element('div','vaisha-weather-hour'),cond=weatherCondition(hour.condition,!!weather.sunset&&(hour.time.slice(11)>=weather.sunset||hour.time.slice(0,10)>weather.observedAt.slice(0,10)&&hour.time.slice(11)<'06:00'));
+        cell.append(element('span','',hour.time.slice(11)),element('span','vaisha-weather-hour-icon',cond[0]),element('strong','',`${Math.round(hour.temperature)}°`));
+        cell.setAttribute('aria-label',`${hour.time.slice(11)}: ${Math.round(hour.temperature)} degrees Celsius, ${cond[1]}`);hours.appendChild(cell);
+      }
+      card.appendChild(hours);
+    }
+    const source=safeLink(weather.sourceUrl,'Weather source ↗');source.className='vaisha-weather-source';card.appendChild(source);
+    return card;
+  }
+
   function render() {
     if (!panel || panel.hidden) return;
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
@@ -362,6 +403,7 @@
       const reply = element('article', 'vaisha-message vaisha-assistant');
       reply.setAttribute('aria-label', 'Vaisha');
       reply.appendChild(element('span', 'vaisha-reply-label', 'Vaisha'));
+      if(turn.weather) reply.appendChild(renderWeatherCard(turn.weather));
       reply.appendChild(renderRichText(turn.assistant || (turn.state === 'pending' ? 'Thinking…' : 'No reply received.'), turn.citations || []));
       if (turn.citations?.length) {
         const sources = element('details', 'vaisha-sources');
@@ -466,6 +508,8 @@
                 && c.start >= 0 && c.end > c.start && c.end <= 16000) {
               turn.citations.push({url:c.url,title:String(c.title || '').slice(0,240),start:c.start,end:c.end}); queueRender();
             }
+          } else if (event.type === 'weather') {
+            turn.weather=normalizeWeatherCard(event.weather);queueRender();
           } else if (event.type === 'status') {
             statusLine.textContent = event.status === 'searching' ? 'Searching the web…' : 'Vaisha is replying…';
           } else if (event.type === 'error') throw new Error(event.error || 'Vaisha’s reply was interrupted.');
@@ -494,7 +538,7 @@
     if (!Array.isArray(value)) return [];
     return value.slice(-30).filter(turn => turn && typeof turn.user === 'string' && turn.user.length <= 4000
       && typeof turn.assistant === 'string' && turn.assistant.length <= 16000).map(turn => ({
-      user:turn.user, assistant:turn.assistant,
+      user:turn.user, assistant:turn.assistant, weather:normalizeWeatherCard(turn.weather),
       attachments:(Array.isArray(turn.attachments) ? turn.attachments : []).slice(0,1).filter(file=>file && typeof file.name==='string').map(file=>({name:file.name.slice(0,180),mime:file.mime==='application/pdf'?'application/pdf':'image/jpeg'})),
       state:['complete','stopped','error'].includes(turn.state) ? turn.state : 'stopped',
       truncated:!!turn.truncated,

@@ -9,7 +9,7 @@ only when opened, keeping them out of the app's startup path.
 - Reuses `OPENAI_API_KEY` (or the existing `OPENAI_API` alias) on the server.
 - `OPENAI_VAISHA_MODEL` optionally overrides the default `gpt-4.1-mini`.
 - Uses OpenAI's Responses API with streaming, `store:false`, live `web_search` (automatic tool choice, up to two tool calls per request) and
-  `max_output_tokens:1200`. This storage flag is not zero-data-retention.
+  `max_output_tokens:1800`. This storage flag is not zero-data-retention.
 - If the API key is absent, authenticated users see an unavailable state.
 - No key, account identifier, private number, IP or session token is included
   in the model input. Only bounded explicit AI conversation text is submitted.
@@ -79,6 +79,11 @@ Microphone permission and physical-device audio routing must be tested on iOS an
 
 ## Voice-input composer
 
-The bottom microphone starts a bounded local recording with waveform levels from Web Audio, elapsed time, cancel, stop and transcription controls. Stop ends microphone capture and retains the clip in memory. Cancel drops it without upload. The arrow sends it to `/api/vaisha/transcribe`, which forwards a validated WebM, MP4 or Ogg recording to OpenAI's audio transcription API as multipart data. The default model is `gpt-transcribe`, overridable using `OPENAI_VAISHA_TRANSCRIBE_MODEL`. The returned text fills the draft for editing; it is not automatically submitted to the chat model. Original audio is never saved to history or object storage. Cancelling a request already sent to the provider cannot undo provider processing.
+The bottom microphone starts a bounded local recording with waveform levels from Web Audio, elapsed time, cancel, stop and transcription controls. Stop ends microphone capture and retains the clip in memory. Cancel drops it without upload. The arrow sends it to `/api/vaisha/transcribe`, which forwards a validated WebM, MP4 or Ogg recording to OpenAI's audio transcription API as multipart data. The default model is `gpt-transcribe`, overridable using `OPENAI_VAISHA_TRANSCRIBE_MODEL`. The returned transcript is submitted automatically to chat after the user taps the recording arrow; there is no second Enter/send step. Cancel and Stop still do not upload or submit anything. Original audio is never saved to history or object storage. Cancelling a request already sent to the provider cannot undo provider processing.
 
 Recordings are capped at 60 seconds in the client and 5 MB at both ends. The authenticated body ceiling is 8 MiB, with the same 128 KiB unauthenticated cap used for file requests. The server accepts declared duration 0.5–65 seconds and validates audio signatures before forwarding. Limits are ten/account/minute, fifty/account/day, one pending transcription/account and four/process. Backgrounding, navigation, locking, cancellation and competing calls stop recording. The header waveform button continues to offer live two-way voice independently.
+
+
+## Sourced weather cards
+
+Weather replies may include a compact current-conditions card with Celsius temperature, condition icon, available metrics and up to six hourly points, followed by a focused explanation. Cards are extracted from the model’s structured weather block only after a real web-search event and only if its source URL matches a retrieved search source or provider citation. The server validates numeric ranges, condition names and observation time (within 36 hours of now). Missing/unverified fields are omitted; no fallback mock data or inferred device location is used. The timestamp and source remain visible when the card is restored from local history. The structured block is hidden from the displayed prose. This does not independently verify each factual claim in a source; normal AI/source limitations apply. No separate weather API subscription or location permission is needed.
