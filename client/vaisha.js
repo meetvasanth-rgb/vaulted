@@ -23,7 +23,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=12';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=13';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -46,10 +46,13 @@
     <div class="vaisha-messages" aria-label="AI conversation" tabindex="0"></div>
     <div class="vaisha-attachment-preview" hidden></div>
     <div class="vaisha-voice-bar" hidden><span class="vaisha-voice-status" role="status"></span><button type="button" data-action="voice-resume">Resume audio</button><button type="button" data-action="voice-mute" aria-pressed="false">Mute</button><button type="button" data-action="voice-end">End</button></div>
-    <div class="vaisha-tools"><input type="file" id="vaisha-file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden><button type="button" data-action="attach" aria-label="Attach an image or PDF">＋ Attach</button><button type="button" data-action="voice" aria-label="Start live voice with Vaisha"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>Live voice</button><span>Image or PDF · up to 5 MB</span></div>
+
     <div class="vaisha-error" role="alert" hidden></div>
-    <form class="vaisha-composer"><label class="vaisha-sr" for="vaisha-input">Message Vaisha</label>
+    <form class="vaisha-composer"><input type="file" id="vaisha-file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden>
+      <button type="button" class="vaisha-composer-icon" data-action="attach" aria-label="Attach an image or PDF" title="Image or PDF · up to 5 MB"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
+      <label class="vaisha-sr" for="vaisha-input">Message Vaisha</label>
       <textarea id="vaisha-input" rows="1" maxlength="4000" placeholder="Ask Vaisha…" autocomplete="off" enterkeyhint="send"></textarea>
+      <button type="button" class="vaisha-composer-icon" data-action="voice" aria-label="Start live voice with Vaisha" title="Live voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
       <button type="submit" aria-label="Send to Vaisha">↑</button>
       <button type="button" data-action="stop" hidden>Stop</button>
     </form>
@@ -192,7 +195,10 @@
     input.disabled = !configured || !!controller || voiceActive;
     panel.querySelector('[data-action="attach"]').disabled = !configured || !!controller || voiceActive || readingAttachment;
     panel.querySelector('[data-action="voice"]').disabled = !configured || !!controller || voiceActive || readingAttachment || !!pendingAttachment;
-    send.hidden = !!controller; stop.hidden = !controller;
+    const hasMessage = !!input.value.trim() || !!pendingAttachment;
+    send.hidden = !!controller || !hasMessage || voiceActive;
+    panel.querySelector('[data-action="voice"]').hidden = !!controller || hasMessage || voiceActive;
+    stop.hidden = !controller;
     send.disabled = !usable() || !configured || (!input.value.trim() && !pendingAttachment) || !!controller || readingAttachment || voiceActive;
   }
 
