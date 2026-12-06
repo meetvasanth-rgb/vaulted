@@ -22,7 +22,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=8';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=9';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -30,8 +30,8 @@
     panel.setAttribute('aria-label', 'Vaisha AI chat');
     panel.innerHTML = `<header class="vaisha-head">
       <button type="button" data-action="close" aria-label="Back to chats">‹</button>
-      <span class="vaisha-avatar" aria-hidden="true"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 5c2.4 9 6 12.6 15 15-9 2.4-12.6 6-15 15-2.4-9-6-12.6-15-15 9-2.4 12.6-6 15-15Z" fill="currentColor"/><path d="m32 3 1.2 3.8L37 8l-3.8 1.2L32 13l-1.2-3.8L27 8l3.8-1.2Z" fill="#FFD6E9"/></svg></span>
-      <div class="vaisha-heading"><h1>Vaisha</h1><span>AI assistant · Powered by OpenAI</span></div>
+      <span class="vaisha-avatar" aria-hidden="true"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg></span>
+      <div class="vaisha-heading"><h1>Vaisha AI</h1><span>AI assistant · Powered by OpenAI</span></div>
       <button type="button" data-action="info" aria-label="About Vaisha" aria-expanded="false">ⓘ</button>
       <button type="button" data-action="new" class="vaisha-new">New chat</button>
     </header>
@@ -219,7 +219,7 @@
       const welcome = element('div', 'vaisha-welcome');
       const welcomeMark = element('span', 'vaisha-welcome-mark');
       welcomeMark.setAttribute('aria-hidden', 'true');
-      welcomeMark.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 5c2.4 9 6 12.6 15 15-9 2.4-12.6 6-15 15-2.4-9-6-12.6-15-15 9-2.4 12.6-6 15-15Z" fill="currentColor"/><path d="m32 3 1.2 3.8L37 8l-3.8 1.2L32 13l-1.2-3.8L27 8l3.8-1.2Z" fill="#FFD6E9"/></svg>';
+      welcomeMark.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg>';
       welcome.append(welcomeMark, element('h2', '', 'A little help, from Vaisha.'),
         element('p', '', 'Questions, words, ideas—where shall we start?'));
       const starters = element('div', 'vaisha-starters');
