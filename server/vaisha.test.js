@@ -312,3 +312,32 @@ test('Vaisha encrypted device history restores safely and clearing defeats pendi
   assert.equal(await bridge.saveHistory(turns),false);assert.deepEqual(JSON.parse(JSON.stringify(await bridge.loadHistory())),[]);
   const other=context.vaishaHistoryBridge(account);assert.deepEqual(JSON.parse(JSON.stringify(await other.loadHistory())),[]);
 });
+
+
+test('Vaisha inbox entry opens the same AI chat, supports search and stays out of calls and signed-out inboxes', () => {
+  const client=fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8');
+  const body={innerHTML:'',scrollTop:0,querySelectorAll:()=>[]};
+  const c=vm.createContext({
+    document:{getElementById:()=>body},rooms:new Map(),privateGroups:new Map(),
+    pendingIncomingConnections:[],pendingOutgoingConnections:[],statusFeed:[],
+    currentVaultListMode:'chats',vaultSearchActive:false,vaultSearchQuery:'',hiddenChatsUnlocked:false,
+    loadAccountState:()=>({accountId:'a'}),scheduleNativeShareExtensionSync(){},renderRequestsPageIfOpen(){},
+    syncVaultListModeControls(){},renderStatusRail(){},afterStartupFirstFrame(){},
+    vaultPreviewsEnabled:()=>true,availableVaultlixUpdates:()=>[],inviteCardHtml:()=>'',
+    escHtml:x=>x,i18n:x=>x,vaultlixUpdateRowHtml:()=>'',dailyLookNudgeHtml:()=>'',requestsRowHtml:()=>'',
+    statusHiddenIds:()=>new Set(),normalizePrivateNumber:x=>x,
+    hydrateRequestIntros:()=>Promise.resolve(),pendingConnectionFocusId:null,scrollToFocusedConnectionRequest(){},
+    renderCallHistoryList:()=>{body.innerHTML='calls only';},markVaultMissedCallsViewed(){},updateVaultNavigationBadges(){},
+  });
+  const start=client.indexOf('function vaishaInboxRowHtml(');
+  const end=client.indexOf('// Startup restoration used to await',start);
+  vm.runInContext(client.slice(start,end),c);
+  c.renderVaultList();assert.match(body.innerHTML,/Chat with Vaisha AI/);
+  assert.match(body.innerHTML,/onclick="openVaisha\(\)"/);
+  assert.doesNotMatch(c.vaishaInboxRowHtml(),/data-room=|data-group=|row-unread|row-dot/);
+  c.vaultSearchActive=true;c.vaultSearchQuery='vaisha';c.renderVaultList();
+  assert.match(body.innerHTML,/Chat with Vaisha AI/);assert.doesNotMatch(body.innerHTML,/No matches/);
+  c.vaultSearchQuery='unrelated-person';c.renderVaultList();assert.match(body.innerHTML,/No matches/);
+  c.currentVaultListMode='calls';c.renderVaultList();assert.equal(body.innerHTML,'calls only');
+  c.loadAccountState=()=>null;c.renderVaultList();assert.doesNotMatch(body.innerHTML,/Chat with Vaisha AI/);
+});
