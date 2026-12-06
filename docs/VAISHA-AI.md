@@ -17,8 +17,8 @@ only when opened, keeping them out of the app's startup path.
 ## Privacy and limits
 
 `POST /api/vaisha/status` and `POST /api/vaisha/chat` require a valid Vaultlix
-account session. Opening Vaisha immediately shows the composer, with a short
-notice explaining that messages go to OpenAI and are not end-to-end encrypted.
+account session. Opening Vaisha immediately shows the composer. The information
+panel, opened using the header’s info button, explains that messages go to OpenAI.
 No separate agreement step or stored consent flag is used. Opening the panel
 does not call OpenAI; only sending a message does. Transcripts and drafts are
 not persisted in storage, account bundles or native caches.

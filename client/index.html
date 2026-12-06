@@ -4499,7 +4499,7 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
 
     <div class="legal-section">
       <h3>Vaisha AI assistant</h3>
-      <p>Vaisha is optional. Its chat screen explains that sending a message shares that text with OpenAI; there is no separate first-use agreement step. It is separate from private encrypted messaging. Only text deliberately entered in Vaisha and recent AI conversation context are processed; no private conversations or contacts are attached automatically. Vaultlix does not retain the AI transcript, but OpenAI's processing and retention policies apply. You can stop using Vaisha at any time without affecting messaging.</p>
+      <p>Vaisha is optional. Its information panel explains that sending a message shares that text with OpenAI; there is no separate first-use agreement step. It is separate from private encrypted messaging. Only text deliberately entered in Vaisha and recent AI conversation context are processed; no private conversations or contacts are attached automatically. Vaultlix does not retain the AI transcript, but OpenAI's processing and retention policies apply. You can stop using Vaisha at any time without affecting messaging.</p>
       <p>AI replies can be inaccurate or incomplete. Check important information and do not rely on Vaisha as a substitute for qualified medical, legal, financial or emergency assistance. Usage limits apply and availability may vary.</p>
     </div>
 
@@ -11945,7 +11945,7 @@ async function openVaisha() {
   try {
     if (!vaishaModulePromise) vaishaModulePromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/vaisha.js?v=3';
+      script.src = '/vaisha.js?v=4';
       script.onload = resolve;
       script.onerror = () => { script.remove(); vaishaModulePromise = null; reject(new Error('load')); };
       document.head.appendChild(script);

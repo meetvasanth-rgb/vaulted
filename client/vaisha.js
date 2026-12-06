@@ -21,7 +21,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=2';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=4';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -35,13 +35,12 @@
       <button type="button" data-action="new" class="vaisha-new">New chat</button>
     </header>
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
-      <p>Only text you send here goes through Vaultlix’s server to OpenAI. Vaisha cannot read your private chats, hidden chats or contacts. This AI conversation is not end-to-end encrypted.</p>
+      <p>Only text you send here goes through Vaultlix’s server to OpenAI. Vaisha cannot read your private chats, hidden chats or contacts.</p>
       <p>Vaultlix does not save these AI messages to your account. They stay in memory until you start a new chat, lock or reload the app, or sign out. Clearing here does not delete any records OpenAI may retain under its policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
     </div>
     <div class="vaisha-status" role="status"></div>
     <div class="vaisha-messages" aria-label="AI conversation" tabindex="0"></div>
-    <p class="vaisha-disclosure">Messages you send here go to OpenAI. This AI chat is not end-to-end encrypted. <button type="button" data-action="info">Learn more</button></p>
     <div class="vaisha-error" role="alert" hidden></div>
     <form class="vaisha-composer"><label class="vaisha-sr" for="vaisha-input">Message Vaisha</label>
       <textarea id="vaisha-input" rows="1" maxlength="4000" placeholder="Ask Vaisha…" autocomplete="off" enterkeyhint="send"></textarea>
