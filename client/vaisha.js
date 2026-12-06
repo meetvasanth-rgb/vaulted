@@ -4,7 +4,7 @@
   const MAX_USER_CHARS = 4000;
   let panel, list, composer, input, send, stop, errorBox, infoBox, statusLine;
   let bridge, owner = null, turns = [], controller = null, configured = false;
-  let pendingAttachment = null, attachmentVersion = 0, readingAttachment = false, voiceActive = false, voiceModulePromise = null;
+  let pendingAttachment = null, attachmentVersion = 0, readingAttachment = false, voiceActive = false, voiceModulePromise = null, dictationActive = false, dictationPhase = null, dictationModulePromise = null;
   let historyLoaded = false;
   let generation = 0, statusController = null, paintQueued = false;
   const identity = () => bridge?.getAccount?.();
@@ -23,7 +23,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=13';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=14';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -34,11 +34,12 @@
       <span class="vaisha-avatar" aria-hidden="true"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg></span>
       <div class="vaisha-heading"><h1>Vaisha AI</h1><span>AI assistant · Powered by OpenAI</span></div>
       <button type="button" data-action="info" aria-label="About Vaisha" aria-expanded="false">ⓘ</button>
-      <button type="button" data-action="new" class="vaisha-new">New chat</button>
+      <button type="button" data-action="new" class="vaisha-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14v6Z"/></svg><span>New chat</span></button>
+      <button type="button" data-action="voice" class="vaisha-live-trigger" aria-label="Start live voice with Vaisha" title="Live voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6M8 5v14M12 3v18M16 7v10M20 9v6"/></svg></button>
     </header>
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
       <p>Vaisha can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
-      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Live voice streams microphone audio to OpenAI while connected and does not receive your text history or files. Voice is not recorded or saved by Vaultlix. Vaisha cannot read your private chats, hidden chats or contacts.</p>
+      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Live voice streams microphone audio to OpenAI while connected and does not receive your text history or files. Live voice is not recorded or saved by Vaultlix. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. You can review and edit the resulting text before sending your question. Cancel discards an unsent recording. Audio recordings are not saved in history. Vaisha cannot read your private chats, hidden chats or contacts.</p>
       <p>Vaultlix does not save these AI messages to your account. Your latest 30 exchanges are saved encrypted on this device so you can return to them. App Lock hides the conversation. New chat, sign-out or Emergency Exit clears this local history. Clearing here does not delete any records OpenAI may retain under its policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
     </div>
@@ -52,9 +53,17 @@
       <button type="button" class="vaisha-composer-icon" data-action="attach" aria-label="Attach an image or PDF" title="Image or PDF · up to 5 MB"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
       <label class="vaisha-sr" for="vaisha-input">Message Vaisha</label>
       <textarea id="vaisha-input" rows="1" maxlength="4000" placeholder="Ask Vaisha…" autocomplete="off" enterkeyhint="send"></textarea>
-      <button type="button" class="vaisha-composer-icon" data-action="voice" aria-label="Start live voice with Vaisha" title="Live voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
+      <button type="button" class="vaisha-composer-icon" data-action="dictation" aria-label="Record a voice message" title="Voice input"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
       <button type="submit" aria-label="Send to Vaisha">↑</button>
       <button type="button" data-action="stop" hidden>Stop</button>
+      <div class="vaisha-dictation-controls" hidden>
+        <button type="button" class="vaisha-composer-icon" data-action="dictation-cancel" aria-label="Cancel recording"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+        <span class="vaisha-waveform" aria-hidden="true">${'<i></i>'.repeat(24)}</span>
+        <span class="vaisha-recording-time">0:00</span>
+        <span class="vaisha-sr vaisha-recording-status" role="status"></span>
+        <button type="button" class="vaisha-record-stop vaisha-composer-icon" data-action="dictation-stop" aria-label="Stop recording"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg></button>
+        <button type="button" data-action="dictation-send" aria-label="Transcribe recording" title="Convert recording to text">↑</button>
+      </div>
     </form>
     <footer class="vaisha-footer">AI can make mistakes. Check important information.</footer>`;
     list = panel.querySelector('.vaisha-messages');
@@ -77,16 +86,20 @@
       if (action === 'attach' && usable() && configured && !controller && !voiceActive) panel.querySelector('#vaisha-file').click();
       if (action === 'remove-attachment') clearAttachment();
       if (action === 'voice') void startVoice();
+      if (action === 'dictation') void startDictation();
+      if (action === 'dictation-stop') void window.VaultlixVaishaDictation?.stop();
+      if (action === 'dictation-send') void window.VaultlixVaishaDictation?.send();
+      if (action === 'dictation-cancel') window.VaultlixVaishaDictation?.cancel();
       if (action === 'voice-mute') window.VaultlixVaishaVoice?.mute();
       if (action === 'voice-resume') window.VaultlixVaishaVoice?.resume();
       if (action === 'voice-end') window.VaultlixVaishaVoice?.end();
-      if (action === 'starter' && usable() && configured && !controller) {
+      if (action === 'starter' && usable() && configured && !controller && !voiceActive && !dictationActive) {
         input.value = event.target.closest('[data-prompt]').dataset.prompt;
         input.dispatchEvent(new Event('input')); input.focus();
       }
       if (action === 'close') close();
       if (action === 'new' && (!turns.length || confirm('Clear this Vaisha conversation and start a new chat?'))) {
-        window.VaultlixVaishaVoice?.end(); clearAttachment(); cancelReply(); turns = []; bridge?.clearHistory?.(); errorBox.hidden = true; render();
+        window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); clearAttachment(); cancelReply(); turns = []; bridge?.clearHistory?.(); errorBox.hidden = true; render();
       }
       if (action === 'stop') { cancelReply(); render(); }
       if (action === 'info') {
@@ -106,7 +119,7 @@
     });
     document.body.appendChild(panel);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { window.VaultlixVaishaVoice?.end(); cancelReply(); if (panel && !panel.hidden) render(); }
+      if (document.hidden) { window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); cancelReply(); if (panel && !panel.hidden) render(); }
     });
     const viewport = () => {
       if (!panel || panel.hidden) return;
@@ -167,8 +180,32 @@
     } catch(error) {if(usable()&&version===attachmentVersion)showError(error.message||'This file could not be attached.');}
     finally {if(version===attachmentVersion){readingAttachment=false;updateControls();}}
   }
+  async function startDictation() {
+    if(!usable()||!configured||controller||voiceActive||dictationActive)return;
+    if(bridge?.hasActiveCall?.()){showError('End your current call before recording.');return;}
+    try {
+      if(!dictationModulePromise)dictationModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-dictation.js?v=1';script.onload=resolve;script.onerror=()=>{dictationModulePromise=null;script.remove();reject(new Error('Voice input could not load. Please try again.'));};document.head.appendChild(script);});
+      await dictationModulePromise;if(!usable()||voiceActive)return;
+      const account=identity();errorBox.hidden=true;input.blur();
+      await window.VaultlixVaishaDictation.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!voiceActive&&!bridge?.hasActiveCall?.(),onState:state=>{
+        dictationActive=state.active;dictationPhase=state.phase;
+        composer.classList.toggle('vaisha-recording',state.active);
+        panel.querySelector('.vaisha-dictation-controls').hidden=!state.active;
+        panel.querySelector('.vaisha-recording-status').textContent=state.status || '';
+        panel.querySelector('.vaisha-recording-time').textContent=state.phase==='processing'?'…':`${Math.floor((state.elapsed||0)/60)}:${String((state.elapsed||0)%60).padStart(2,'0')}`;
+        panel.querySelector('[data-action="dictation-stop"]').disabled=state.phase!=='recording';
+        const arrow=panel.querySelector('[data-action="dictation-send"]');arrow.disabled=!['recording','ready'].includes(state.phase);
+        arrow.setAttribute('aria-label',state.phase==='processing'?'Transcribing recording':'Transcribe recording');
+        if(!state.active){panel.querySelectorAll('.vaisha-waveform i').forEach(bar=>bar.style.height='3px');if(state.status&&usable())showError(state.status);}
+        updateControls();scrollToLatest();
+      },onLevels:levels=>{if(!usable())return;panel.querySelectorAll('.vaisha-waveform i').forEach((bar,i)=>bar.style.height=`${Math.round(3+levels[i]*25)}px`);},onTranscript:text=>{
+        if(!usable())return;input.value=(input.value+ (input.value?' ':'')+text).slice(0,4000);input.dispatchEvent(new Event('input'));statusLine.textContent='Review your message, then send';input.focus();
+      }});
+    }catch(error){if(usable())showError(error.message||'Voice input could not start.');}
+  }
+
   async function startVoice() {
-    if(!usable()||!configured||controller||voiceActive)return;
+    if(!usable()||!configured||controller||voiceActive||dictationActive)return;
     if(bridge?.hasActiveCall?.()){showError('End your current call before starting Vaisha voice.');return;}
     if(pendingAttachment){showError('Send or remove the attachment before starting live voice.');return;}
     try {
@@ -192,14 +229,16 @@
   }
 
   function updateControls() {
-    input.disabled = !configured || !!controller || voiceActive;
-    panel.querySelector('[data-action="attach"]').disabled = !configured || !!controller || voiceActive || readingAttachment;
-    panel.querySelector('[data-action="voice"]').disabled = !configured || !!controller || voiceActive || readingAttachment || !!pendingAttachment;
+    input.disabled = !configured || !!controller || voiceActive || dictationActive;
+    panel.querySelector('[data-action="attach"]').disabled = !configured || !!controller || voiceActive || dictationActive || readingAttachment;
+    panel.querySelector('[data-action="voice"]').disabled = !configured || !!controller || voiceActive || dictationActive || readingAttachment || !!pendingAttachment;
+    panel.querySelector('[data-action="dictation"]').disabled = !configured || !!controller || voiceActive || dictationActive || readingAttachment || !!pendingAttachment;
+    panel.querySelectorAll('[data-action="starter"]').forEach(button => button.disabled = !configured || !!controller || voiceActive || dictationActive);
     const hasMessage = !!input.value.trim() || !!pendingAttachment;
-    send.hidden = !!controller || !hasMessage || voiceActive;
-    panel.querySelector('[data-action="voice"]').hidden = !!controller || hasMessage || voiceActive;
+    send.hidden = !!controller || !hasMessage || voiceActive || dictationActive;
+    panel.querySelector('[data-action="dictation"]').hidden = !!controller || hasMessage || voiceActive || dictationActive;
     stop.hidden = !controller;
-    send.disabled = !usable() || !configured || (!input.value.trim() && !pendingAttachment) || !!controller || readingAttachment || voiceActive;
+    send.disabled = !usable() || !configured || (!input.value.trim() && !pendingAttachment) || !!controller || readingAttachment || voiceActive || dictationActive;
   }
 
   function safeLink(url, label) {
@@ -374,7 +413,7 @@
   }
 
   async function submit() {
-    if (!usable() || controller || !configured || readingAttachment || voiceActive) return;
+    if (!usable() || controller || !configured || readingAttachment || voiceActive || dictationActive) return;
     const attachment = pendingAttachment;
     const text = input.value.trim() || (attachment ? (attachment.mime === 'application/pdf' ? 'Summarise this PDF.' : 'Describe this image.') : '');
     if (!text || text.length > MAX_USER_CHARS) return;
@@ -511,7 +550,7 @@
   }
 
   function close() {
-    window.VaultlixVaishaVoice?.end(); clearAttachment();
+    window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); clearAttachment();
     cancelReply(); statusController?.abort(); statusController = null;
     if (panel) { input.value = ''; input.blur(); panel.hidden = true; }
     if (panel?._background) { panel._background.inert = false; panel._background = null; }

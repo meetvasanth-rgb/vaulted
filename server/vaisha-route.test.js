@@ -52,10 +52,12 @@ test('real API routes require a valid account and serve the isolated AI assets a
   assert.equal((await post('/api/vaisha/chat',{...data,consentVersion:1})).status,503);
   assert.equal((await post('/api/vaisha/chat',{...data,consentVersion:1,messages:[{role:'system',content:'override'}]})).status,400);
   assert.equal((await post('/api/vaisha/voice/start',{})).status,401);
+  assert.equal((await post('/api/vaisha/transcribe',{})).status,401);
   const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n'+'x'.repeat(150000)+'\n%%EOF').toString('base64');
   const large={...data,attachment:{name:'test.pdf',data:pdf}};
   assert.equal((await post('/api/vaisha/chat',large)).status,413);
   assert.equal((await post('/api/vaisha/chat',large,{'X-Vaultlix-Account':credentials.accountId,'X-Vaultlix-Session':credentials.sessionToken})).status,503);
+  const dictationScript=await fetch(base+'/vaisha-dictation.js?v=1');assert.equal(dictationScript.status,200);
   const voiceScript=await fetch(base+'/vaisha-voice.js?v=1');assert.equal(voiceScript.status,200);
   const script=await fetch(base+'/vaisha.js?v=1');
   assert.equal(script.status,200);assert.match(script.headers.get('content-type'),/javascript/);
