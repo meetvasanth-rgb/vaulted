@@ -69,6 +69,7 @@ function filteredIds({ privateGroups, rooms, query }) {
   // this logic (vaultSearchQuery = value.trim().toLowerCase()) — mirror
   // that here rather than feeding the raw query straight in.
   const context = {
+    afterStartupFirstFrame: (_key, task) => task(),
     roomConcealed: () => false, hiddenChatsUnlocked: false,
     privateGroups, rooms, vaultSearchActive: true, vaultSearchQuery: query.trim().toLowerCase(),
     latestVaultlixUpdate: null,

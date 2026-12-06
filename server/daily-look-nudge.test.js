@@ -147,7 +147,7 @@ test('an earlier decision on this device is respected, per account', async () =>
 });
 
 test('wired into the inbox, ended by making a look, and kept apart from the invite card', () => {
-  assert.match(client, /if \(!searchQuery\) refreshDailyLookNudge\(\)\.catch\(\(\) => \{\}\);/);
+  assert.match(client, /if \(!searchQuery\) afterStartupFirstFrame\('daily-look-nudge', \(\) => refreshDailyLookNudge\(\)\.catch\(\(\) => \{\}\)\);/);
   assert.match(client, /inviteCardHtml\(\) \+ dailyLookNudgeHtml\(\) \+ requestsRowHtml\(\)/);
   const generate = client.slice(client.indexOf('async function generateDailyLook()'), client.indexOf('function showDailyLookResult'));
   assert.match(generate, /endDailyLookNudge\('tried'\);\s*await saveDailyLookResult/);

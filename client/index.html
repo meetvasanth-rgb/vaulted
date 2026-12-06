@@ -5557,6 +5557,38 @@ var qrcode=(()=>{var or=(L,T)=>()=>{try{return T||L((T={exports:{}}).exports,T),
 
 <script>
 // ── HTTP POLLING MESSENGER — MULTI-ROOM (Phase 1) ──────────────────────
+let startupFirstFrameReady = false;
+let startupFirstFramePromise = null;
+const startupAfterPaintTasks = new Map();
+
+function afterStartupFirstFrame(key, task) {
+  if (startupFirstFrameReady) { task(); return; }
+  startupAfterPaintTasks.set(key, task);
+}
+
+function waitForStartupFirstFrame() {
+  if (!startupFirstFramePromise) {
+    // A single rAF resumes awaiting code BEFORE paint. Cross two frames and
+    // a task boundary so crypto, subscriptions and fetch setup cannot steal
+    // the first inbox frame or delay the native cover's ready callback.
+    startupFirstFramePromise = new Promise(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
+        startupFirstFrameReady = true;
+        try { performance.mark('vaultlix-first-screen-painted'); } catch (error) {}
+        resolve();
+        setTimeout(() => {
+          const tasks = [...startupAfterPaintTasks.values()];
+          startupAfterPaintTasks.clear();
+          for (const task of tasks) {
+            try { task(); } catch (error) { /* optional refresh must not block startup */ }
+          }
+        }, 0);
+      }, 0)));
+    });
+  }
+  return startupFirstFramePromise;
+}
+
 const VAULTLIX_LANGUAGE_KEY = 'vaultlix_language_v1';
 const VAULTLIX_LANGUAGES = ['en', 'zh', 'ru', 'hi', 'ar', 'hy'];
 const LEAVE_VAULT_CONFIRMATIONS = {
@@ -12114,7 +12146,7 @@ function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const nextScreen = document.getElementById(id);
   nextScreen.classList.add('active');
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (startupFirstFrameReady && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     nextScreen.classList.remove('ui-entering');
     void nextScreen.offsetWidth;
     nextScreen.classList.add('ui-entering');
@@ -22452,13 +22484,17 @@ function renderVaultList() {
   renderRequestsPageIfOpen();
   syncVaultListModeControls();
   renderStatusRail();
-  if (Date.now() - statusFeedRefreshedAt > 30000) refreshStatusFeed({ quiet:true }).catch(() => {});
+  afterStartupFirstFrame('status-feed', () => {
+    if (Date.now() - statusFeedRefreshedAt > 30000) refreshStatusFeed({ quiet:true }).catch(() => {});
+  });
   if (!loadAccountState()) {
     body._vaultlixChatListHtml = null;
     body.innerHTML = '<div class="vault-list-empty"><strong>Sign in to view your private lines</strong>Your conversations stay hidden until this device is authenticated.</div>';
     return;
   }
-  if (Date.now() - vaultlixUpdatesRefreshedAt > 60000) refreshVaultlixUpdates().catch(() => {});
+  afterStartupFirstFrame('vaultlix-updates', () => {
+    if (Date.now() - vaultlixUpdatesRefreshedAt > 60000) refreshVaultlixUpdates().catch(() => {});
+  });
   if (currentVaultListMode === 'calls') {
     body._vaultlixChatListHtml = null;
     renderCallHistoryList(body);
@@ -22474,7 +22510,7 @@ function renderVaultList() {
     return;
   }
   const searchQuery = vaultSearchActive ? vaultSearchQuery : '';
-  if (!searchQuery) refreshDailyLookNudge().catch(() => {});
+  if (!searchQuery) afterStartupFirstFrame('daily-look-nudge', () => refreshDailyLookNudge().catch(() => {}));
   let html = searchQuery ? '' : vaultlixUpdateRowHtml(latestVaultlixUpdate) + inviteCardHtml() + dailyLookNudgeHtml() + requestsRowHtml();
   const hiddenStatusIds = statusHiddenIds();
   const liveStatusAuthors = new Set(statusFeed
@@ -29402,7 +29438,7 @@ document.addEventListener('DOMContentLoaded', () => {
   updateAccountSettingsStatus();
   // Keep foreground connection requests live even when the account is first
   // created during this launch. The refresh is a no-op until an account exists.
-  refreshConnectionRequests();
+  afterStartupFirstFrame('connection-requests', () => refreshConnectionRequests());
   setInterval(() => {
     if (!inboxSocket || inboxSocket.readyState !== WebSocket.OPEN) refreshConnectionRequests();
   }, 60000);
@@ -29951,7 +29987,9 @@ function hideRestoreSkeleton() {
   const overlay = document.getElementById('restore-skeleton-overlay');
   if (overlay) {
     overlay.classList.add('leaving');
-    setTimeout(() => overlay.remove(), 190);
+    // The real screen is ready. Do not spend another 180ms fading a web
+    // logo underneath Android's native launch cover.
+    overlay.remove();
   }
   // Release Android's native cover only after the selected app screen has
   // had two paint opportunities, avoiding Chromium's white/dark startup frames.
@@ -29959,13 +29997,14 @@ function hideRestoreSkeleton() {
     window.dispatchEvent(new Event('vaultlix:launch-ready'));
     try { window.VaultlixAndroid?.hideLaunchCover?.(); } catch (error) {}
   }));
+  waitForStartupFirstFrame();
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
   // Register on every launch, not only when browser notifications are
   // enabled. The worker caches UI assets only, allowing a previously opened
   // Vaultlix app to show its local inbox in airplane mode.
-  registerServiceWorker().catch(() => {});
+  afterStartupFirstFrame('service-worker', () => registerServiceWorker().catch(() => {}));
   renderOfflineState();
   // Captured up front, before anything else touches the URL — read once
   // here since restoring saved rooms below doesn't otherwise depend on it.
@@ -30022,7 +30061,9 @@ window.addEventListener('DOMContentLoaded', async () => {
         historyHydrated:false,
       });
     }
-    if (privateGroups.size && !pendingNotificationGroupId) preloadPrivateGroupsInBackground();
+    if (privateGroups.size && !pendingNotificationGroupId) {
+      afterStartupFirstFrame('group-preload', () => preloadPrivateGroupsInBackground());
+    }
   }
   // Never hydrate conversation metadata or encryption credentials into the
   // logged-out UI. Explicit sign-out erases them; this gate also protects
@@ -30079,7 +30120,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       // device — this is local-only data, no network wait needed for it.
       room.deleteLedger = new Map(Object.entries(session.deleteLedger || {}).map(([k, v]) => [k, Number(v)]));
       purgeExpiredDeleteLedgerCopies(room);
-      addRoomToState(room);
+      // Populate the list locally; native registration and subscriptions
+      // run after it paints, then the verified restore updates this room.
+      rooms.set(room.code, room);
     }
     applyBackgroundInboxHints();
     if (!quickLockActive && pendingNotificationGroupId && privateGroups.has(pendingNotificationGroupId)) {
@@ -30088,7 +30131,11 @@ window.addEventListener('DOMContentLoaded', async () => {
       startupNotificationOpened = await openPreparedNotificationTarget('room', pendingNotificationRoomCode);
     }
     if (!startupNotificationOpened) { showScreen('s-vault-list'); hideRestoreSkeleton(); }
-    await new Promise(resolve => requestAnimationFrame(resolve));
+    await waitForStartupFirstFrame();
+    for (const code of idx) {
+      const room = rooms.get(code);
+      if (room) addRoomToState(room);
+    }
   }
   let restoredAny = false;
   // VLX-01: set if any restored room's key fails its commitment check below —

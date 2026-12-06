@@ -252,10 +252,11 @@ public class MainActivity extends BridgeActivity {
         launchCover = null;
         launchCoverHandler.removeCallbacks(checkWebLaunchReady);
         if (cover == null) return;
-        cover.animate().alpha(0f).setDuration(140L).withEndAction(() -> {
-            ViewParent parent = cover.getParent();
-            if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(cover);
-        }).start();
+        // The web bridge/readiness probe already waits for a painted screen.
+        // A second fade only keeps that usable inbox covered for 140ms.
+        cover.animate().cancel();
+        ViewParent parent = cover.getParent();
+        if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(cover);
     }
 
     private void checkWebLaunchReady() {
