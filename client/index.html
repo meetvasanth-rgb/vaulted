@@ -31060,15 +31060,16 @@ async function sendSelectedFilesToRoom(room, files, options = {}) {
 let pendingExternalShareFiles = [];
 
 function decodeExternalShareFile(item) {
-  const mime = String(item?.mime || '').toLowerCase();
-  const name = String(item?.name || 'Shared image').replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 180);
+  const mime = String(item?.mime || 'application/octet-stream').toLowerCase();
+  const name = String(item?.name || 'Shared file').replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 180);
   const base64 = String(item?.base64 || '');
-  if (!mime.startsWith('image/') || !isValidMediaBase64(base64) || base64.length > Math.ceil(MAX_FILE_SIZE * 4 / 3) + 8) return null;
+  if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(mime) || !isValidMediaBase64(base64) || base64.length > Math.ceil(MAX_FILE_SIZE * 4 / 3) + 8) return null;
   try {
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return new File([bytes], name || 'Shared image', { type:mime, lastModified:Date.now() });
+    if (bytes.length > MAX_FILE_SIZE) return null;
+    return new File([bytes], name || 'Shared file', { type:mime, lastModified:Date.now() });
   } catch (error) {
     return null;
   }
@@ -31091,13 +31092,13 @@ function showExternalShareChooser() {
   if (!pendingExternalShareFiles.length) return false;
   const state = loadAccountState();
   if (!state) {
-    toast('Sign in to share this image in Vaultlix');
+    toast('Sign in to share this file in Vaultlix');
     openLoginOrInbox();
     return false;
   }
   const choices = [...rooms.values()].filter(room => room?.sharedKey && room.everOnline && !room.reconnectRequired && !roomConcealed(room));
   if (!choices.length) {
-    toast('Connect with someone before sharing an image');
+    toast('Connect with someone before sharing a file');
     openVaultInbox();
     return false;
   }
@@ -31106,7 +31107,7 @@ function showExternalShareChooser() {
   overlay.className = 'account-overlay open';
   overlay.style.zIndex = '13050';
   overlay.innerHTML = `<div class="account-card" role="dialog" aria-modal="true" aria-labelledby="external-share-title" style="padding-bottom:calc(22px + env(safe-area-inset-bottom))">
-    <div class="account-head"><div><div class="account-kicker">Share securely</div><div class="account-title" id="external-share-title">Send ${pendingExternalShareFiles.length === 1 ? 'image' : pendingExternalShareFiles.length + ' images'} to</div></div><button class="account-close" type="button" aria-label="Cancel">×</button></div>
+    <div class="account-head"><div><div class="account-kicker">Share securely</div><div class="account-title" id="external-share-title">Send ${pendingExternalShareFiles.length === 1 ? 'file' : pendingExternalShareFiles.length + ' files'} to</div></div><button class="account-close" type="button" aria-label="Cancel">×</button></div>
     <div style="max-height:min(62vh,520px);overflow:auto;border:1px solid #eadfe3;border-radius:18px;background:#fff">
       ${choices.map(room => `<button type="button" data-external-share-room="${escapeHtml(room.code)}" style="width:100%;min-height:68px;border:0;border-bottom:1px solid #f0e7ea;background:#fff;display:flex;align-items:center;gap:13px;padding:10px 14px;text-align:left;color:#271d25"><span>${externalShareRoomAvatar(room)}</span><span style="font:700 15px Manrope,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(roomDisplayLabel(room))}</span></button>`).join('')}
     </div>
@@ -31143,7 +31144,7 @@ window.vaultlixReceiveExternalShare = function(payload) {
   if (quickLockActive) return false;
   const items = Array.isArray(payload) ? payload : [];
   const decoded = items.slice(0, 10).map(decodeExternalShareFile).filter(Boolean);
-  if (!decoded.length) { toast('The shared image could not be opened'); return false; }
+  if (!decoded.length) { toast('The shared file could not be opened'); return false; }
   pendingExternalShareFiles = decoded;
   return showExternalShareChooser();
 };

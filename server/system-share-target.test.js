@@ -6,10 +6,10 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
-test('Android registers Vaultlix for one or many shared images', () => {
+test('Android registers Vaultlix for one or many shared files', () => {
   const manifest = read('mobile/android/app/src/main/AndroidManifest.xml');
-  assert.match(manifest, /android\.intent\.action\.SEND[\s\S]*?android:mimeType="image\/\*"/);
-  assert.match(manifest, /android\.intent\.action\.SEND_MULTIPLE[\s\S]*?android:mimeType="image\/\*"/);
+  assert.match(manifest, /android\.intent\.action\.SEND[\s\S]*?android:mimeType="\*\/\*"/);
+  assert.match(manifest, /android\.intent\.action\.SEND_MULTIPLE[\s\S]*?android:mimeType="\*\/\*"/);
   const activity = read('mobile/android/app/src/main/java/com/vaultlix/app/MainActivity.java');
   assert.match(activity, /captureExternalShare\(getIntent\(\)\)/);
   assert.match(activity, /window\.vaultlixReceiveExternalShare/);
@@ -23,9 +23,10 @@ test('iOS embeds a photo, video and file Share Extension with the same private a
   assert.match(project, /PRODUCT_BUNDLE_IDENTIFIER = com\.vaultlix\.app\.Share/);
   const plist = read('mobile/ios/App/VaultlixShare/Info.plist');
   assert.match(plist, /com\.apple\.share-services/);
-  assert.match(plist, /NSExtensionActivationSupportsImageWithMaxCount/);
-  assert.match(plist, /NSExtensionActivationSupportsMovieWithMaxCount/);
-  assert.match(plist, /NSExtensionActivationSupportsFileWithMaxCount/);
+  assert.match(plist, /UTI-CONFORMS-TO \"public.data\"/);
+  assert.match(plist, /UTI-CONFORMS-TO \"public.vcard\"/);
+  assert.match(plist, /UTI-CONFORMS-TO \"public.file-url\"/);
+  assert.doesNotMatch(plist, /TRUEPREDICATE/);
   const entitlements = read('mobile/ios/App/VaultlixShare/VaultlixShare.entitlements');
   assert.match(entitlements, /group\.com\.vaultlix\.app/);
   assert.match(entitlements, /keychain-access-groups/);

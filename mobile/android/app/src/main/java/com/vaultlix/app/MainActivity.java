@@ -727,25 +727,51 @@ public class MainActivity extends BridgeActivity {
                     : intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
             if (received != null) uris.addAll(received);
         }
-        if (uris.isEmpty()) return;
+        ClipData clip = intent.getClipData();
+        if (clip != null) for (int index = 0; index < clip.getItemCount() && uris.size() < 10; index++) {
+            Uri uri = clip.getItemAt(index).getUri();
+            if (uri != null && !uris.contains(uri)) uris.add(uri);
+        }
+        final String declaredMime = intent.getType();
+        CharSequence sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        final String inlineCard = sharedText == null ? null : sharedText.toString();
+        if (uris.isEmpty() && (inlineCard == null || !inlineCard.trim().startsWith("BEGIN:VCARD"))) {
+            android.widget.Toast.makeText(this, "Choose a file or contact card to share with Vaultlix.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         mediaCompressionExecutor.execute(() -> {
             JSONArray files = new JSONArray();
             int count = Math.min(10, uris.size());
             for (int index = 0; index < count; index++) {
                 Uri uri = uris.get(index);
                 try {
+                    if (!"content".equalsIgnoreCase(uri.getScheme())) continue;
                     String mime = getContentResolver().getType(uri);
-                    if (mime == null || !mime.toLowerCase(Locale.ROOT).startsWith("image/")) continue;
+                    String name = sharedDisplayName(uri, index, mime != null ? mime : declaredMime);
+                    mime = ExternalShareTypes.mime(mime, declaredMime, name);
+                    if ("text/vcard".equals(mime) && !name.toLowerCase(Locale.ROOT).endsWith(".vcf")) name += ".vcf";
                     byte[] bytes = readSharedImage(uri, 50 * 1024 * 1024);
                     if (bytes == null || bytes.length == 0) continue;
                     JSONObject file = new JSONObject();
-                    file.put("name", sharedDisplayName(uri, index));
+                    file.put("name", name);
                     file.put("mime", mime);
                     file.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
                     files.put(file);
                 } catch (Exception ignored) { }
             }
-            if (files.length() == 0) return;
+            if (uris.isEmpty() && inlineCard != null) {
+                try {
+                    byte[] bytes = inlineCard.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    if (bytes.length <= 50 * 1024 * 1024) files.put(new JSONObject()
+                            .put("name", "Shared contact.vcf").put("mime", "text/vcard")
+                            .put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP)));
+                } catch (Exception ignored) { }
+            }
+            if (files.length() == 0) {
+                runOnUiThread(() -> android.widget.Toast.makeText(this,
+                        "Could not open the shared file. Files must be 50 MB or smaller.", android.widget.Toast.LENGTH_LONG).show());
+                return;
+            }
             pendingExternalShareJson = files.toString();
             runOnUiThread(() -> externalShareHandler.postDelayed(deliverPendingExternalShare, 350));
         });
@@ -769,8 +795,8 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private String sharedDisplayName(Uri uri, int index) {
-        String fallback = "Vaultlix image " + (index + 1) + ".jpg";
+    private String sharedDisplayName(Uri uri, int index, String mime) {
+        String fallback = ExternalShareTypes.fallbackName(index, mime);
         try (android.database.Cursor cursor = getContentResolver().query(
                 uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {

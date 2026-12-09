@@ -25,14 +25,7 @@
 		<key>NSExtensionAttributes</key>
 		<dict>
 			<key>NSExtensionActivationRule</key>
-			<dict>
-				<key>NSExtensionActivationSupportsFileWithMaxCount</key>
-				<integer>10</integer>
-				<key>NSExtensionActivationSupportsImageWithMaxCount</key>
-				<integer>10</integer>
-				<key>NSExtensionActivationSupportsMovieWithMaxCount</key>
-				<integer>10</integer>
-			</dict>
+			<string>extensionItems.@count &gt; 0 AND extensionItems.@count &lt;= 10 AND SUBQUERY(extensionItems, $item, $item.attachments.@count &gt; 0 AND $item.attachments.@count &lt;= 10 AND SUBQUERY($item.attachments, $attachment, (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url") OR (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.vcard") OR ((ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.data") AND NOT (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"))).@count == $item.attachments.@count).@count == extensionItems.@count</string>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.share-services</string>

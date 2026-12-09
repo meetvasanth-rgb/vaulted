@@ -204,6 +204,19 @@ final class ShareViewController: UIViewController {
         // Data representations can omit suggestedName (notably shared PDFs).
         // Read the temporary file while its provider callback is alive so its
         // original basename is retained alongside the exact document bytes.
+        if input.type.conforms(to: .fileURL) {
+            input.provider.loadItem(forTypeIdentifier: input.identifier, options: nil) { item, _ in
+                guard let url = (item as? URL) ?? (item as? NSURL).map({ $0 as URL }), url.isFileURL else { completion(nil); return }
+                let granted = url.startAccessingSecurityScopedResource()
+                defer { if granted { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url), !data.isEmpty, data.count <= self.maximumSourceBytes else { completion(nil); return }
+                let type = UTType(filenameExtension: url.pathExtension) ?? .data
+                completion(type.conforms(to: .image)
+                    ? self.optimizedImage(data, sourceName: url.lastPathComponent, index: index)
+                    : self.preparedFile(data, type: type, sourceName: url.lastPathComponent, index: index))
+            }
+            return
+        }
         input.provider.loadFileRepresentation(forTypeIdentifier: input.identifier) { url, _ in
             if let url, let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty {
                 let name = input.provider.suggestedName?.isEmpty == false ? input.provider.suggestedName : url.lastPathComponent
@@ -221,10 +234,12 @@ final class ShareViewController: UIViewController {
             guard let type = UTType(identifier), type.conforms(to: .data) || type.conforms(to: .content) else { return nil }
             return ProviderInput(provider: provider, type: type, identifier: identifier)
         }
-        return registered.first(where: { $0.type.conforms(to: .pdf) })
+        return registered.first(where: { $0.type.conforms(to: .vCard) })
+            ?? registered.first(where: { $0.type.conforms(to: .pdf) })
             ?? registered.first(where: { $0.type.conforms(to: .image) })
             ?? registered.first(where: { $0.type.conforms(to: .movie) })
-            ?? registered.first
+            ?? registered.first(where: { !$0.type.conforms(to: .url) })
+            ?? registered.first(where: { $0.type.conforms(to: .fileURL) })
     }
 
     private func safeFilename(_ sourceName: String?, fallback: String, type: UTType) -> String {
