@@ -5,7 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { createVaishaHandler, normalizeMessages, normalizeCitation, readEvents } = require('./vaisha');
+const { createVaishaHandler, normalizeMessages, normalizeAttachment, normalizeCitation, readEvents } = require('./vaisha');
 const ACCOUNT = 'a'.repeat(64), SESSION = 'session-for-test';
 const message = content => ({ role:'user', content });
 const request = (extra = {}) => ({ accountId:ACCOUNT, sessionToken:SESSION, messages:[message('Hello')], ...extra });
@@ -79,7 +79,7 @@ test('streaming sends only explicit AI text to OpenAI and disables response stor
   assert.equal(h.calls[0].url, 'https://api.openai.com/v1/responses');
   const body = JSON.parse(h.calls[0].opts.body);
   assert.equal(body.store, false); assert.equal(body.stream, true);
-  assert.equal(body.max_output_tokens, 1200);
+  assert.equal(body.max_output_tokens, 1800);
   assert.deepEqual(body.tools,[{type:'web_search',external_web_access:true,search_context_size:'low'}]);
   assert.equal(body.tool_choice,'auto'); assert.equal(body.max_tool_calls,2);
   assert.match(body.instructions,/Current UTC date: \d{4}-\d{2}-\d{2}/);
@@ -185,7 +185,7 @@ test('Vaisha integration stays lazy and clears in-memory text at privacy boundar
     assert.match(index.slice(at,at+2300),/VaultlixVaisha\?\.reset\(\)/);
   }
   assert.match(index.slice(index.indexOf('function activateAppLock('),index.indexOf('function quickLockFromHeader(')),/reset\(\{ preserveHistory:true \}\)/);
-  assert.match(serverSource,/pathname === '\/api\/vaisha\/chat'\) return 128 \* 1024/);
+  assert.match(serverSource,/authenticateAccountSession\(id,token\) \? 8 \* 1024 \* 1024 : 128 \* 1024/);
   assert.match(serverSource,/return handleVaisha\(\{ path, method, data:d, res, ip \}\)/);
 });
 
@@ -281,6 +281,14 @@ test('answer formatter creates semantic text and clickable citations without exe
   assert.equal(links[0].href,'https://example.com/source');assert.equal(links[0].textContent,'[1]');
   assert.ok(links.every(n=>n.rel==='noopener noreferrer'&&n.referrerPolicy==='no-referrer'));
   assert.equal(context.safeLink('javascript:alert(1)','x'),null);
+  assert.ok(!context.renderRichText('Summary.\n\n```vaisha-weather\n{"temperature":27}\n```',[]).textContent.includes('temperature'));
+  const numbered=context.renderRichText('1. **First**\n\nExplanation one.\n\n2. **Second**\n\nExplanation two.\n\n3. **Third**',[]);
+  assert.deepEqual(numbered.children.filter(n=>n.tagName==='OL').map(n=>n.attrs.start),['1','2','3']);
+  const repeated=context.renderRichText('1. First\n\nExplanation.\n\n1. Second\n\nDetails.\n\n1. Third',[]);
+  assert.deepEqual(repeated.children.filter(n=>n.tagName==='OL').map(n=>n.attrs.start),['1','2','3']);
+  const contiguous=context.renderRichText('3. Third\n4. Fourth',[]);
+  assert.equal(contiguous.children[0].attrs.start,'3');assert.equal(contiguous.children[0].children.length,2);
+
 });
 
 
@@ -340,4 +348,49 @@ test('Vaisha inbox entry opens the same AI chat, supports search and stays out o
   c.vaultSearchQuery='unrelated-person';c.renderVaultList();assert.match(body.innerHTML,/No matches/);
   c.currentVaultListMode='calls';c.renderVaultList();assert.equal(body.innerHTML,'calls only');
   c.loadAccountState=()=>null;c.renderVaultList();assert.doesNotMatch(body.innerHTML,/Chat with Vaisha AI/);
+});
+
+
+test('image and PDF inputs are bounded, signature checked and attached only to the final user turn', async t => {
+  const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF').toString('base64');
+  const attachment={name:'notes.pdf',data:pdf};
+  assert.equal(normalizeAttachment(attachment).type,'input_file');
+  for(const value of [{name:'x.svg',data:'data:image/svg+xml;base64,PHN2Zz4='},{name:'fake.pdf',data:'data:application/pdf;base64,aGVsbG8='},{name:'x.jpg',data:'https://example.com/image.jpg'}, {name:'x.pdf',data:'data:application/pdf;base64,'+'A'.repeat(8*1024*1024)}])assert.throws(()=>normalizeAttachment(value));
+  const h=await server(t);
+  const result=await h.post(request({attachment,messages:[message('Earlier'),{role:'assistant',content:'Answer'},message('Summarise the PDF')]}));
+  await result.text();assert.equal(result.status,200);
+  const body=JSON.parse(h.calls[0].opts.body);assert.equal(body.store,false);assert.equal(body.tools,undefined);
+  assert.deepEqual(body.input[0],message('Earlier'));assert.equal(body.input.at(-1).content[1].file_data,pdf);
+  assert.equal(body.input.at(-1).content[1].filename,'notes.pdf');
+  const before=h.calls.length;assert.equal((await h.post(request({attachment:{name:'bad',data:'x'}}))).status,400);assert.equal(h.calls.length,before);
+});
+
+test('saved Vaisha history excludes original file data and keeps only attachment metadata', () => {
+  const source=fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
+  const context=vm.createContext({safeLink:()=>null,normalizeWeatherCard:()=>null});
+  vm.runInContext(source.slice(source.indexOf('  function normalizeHistory('),source.indexOf('  function persistHistory(')),context);
+  const saved=context.normalizeHistory([{user:'Question',assistant:'Reply',state:'complete',attachments:[{name:'selected.pdf',mime:'application/pdf',data:'secret original file',file:{bytes:'secret'}}]}]);
+  assert.ok(!JSON.stringify(saved).includes('secret'));
+  assert.deepEqual(JSON.parse(JSON.stringify(saved[0].attachments)),[{name:'selected.pdf',mime:'application/pdf'}]);
+});
+
+test('weather cards stream only after web search and a matching source',async t=>{
+ const observedAt=new Date().toISOString().slice(0,16),url='https://example.com/weather';
+ const weather={units:'celsius',city:'Mumbai, India',observedAt,temperature:27,condition:'clear',sourceUrl:url,hours:[]};
+ const answer='It is a clear evening.\n\n```vaisha-weather\n'+JSON.stringify(weather)+'\n```';
+ const run=async search=>{
+  const events=[...(search?[{type:'response.web_search_call.searching'},{type:'response.output_item.done',output_index:0,item:{type:'web_search_call',action:{sources:[{url}]}}}]:[]),{type:'response.output_text.delta',output_index:1,content_index:0,delta:answer},{type:'response.completed'}];
+  const h=await server(t,{fetchImpl:async()=>new Response(stream(events))});return (await h.post(request())).text();
+ };
+ assert.match(await run(true),/"type":"weather"/);assert.doesNotMatch(await run(false),/"type":"weather"/);
+});
+
+test('confirmed voice transcript submits automatically without requiring another send',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
+ const start=source.indexOf('onTranscript:text=>{'),end=source.indexOf('\n      }});',start);
+ const body=source.slice(start+'onTranscript:text=>{'.length,end).trim().replace(/\}$/,'');
+ let calls=0;const input={value:'',dispatchEvent(){}};
+ const c=vm.createContext({text:'A spoken question',input,usable:()=>true,statusLine:{},Event:class{},submit:()=>calls++});
+ vm.runInContext("(()=>{"+body+"})()",c);assert.equal(input.value,'A spoken question');assert.equal(calls,1);
+ c.usable=()=>false;vm.runInContext("(()=>{"+body+"})()",c);assert.equal(calls,1);
 });

@@ -34,7 +34,7 @@ test('real API routes require a valid account and serve the isolated AI assets a
     child.once('exit',()=>{clearTimeout(timer);reject(new Error('test server exited early'));});
   });
   const base=`http://127.0.0.1:${port}`;
-  const post=(route,data)=>fetch(base+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const post=(route,data,headers={})=>fetch(base+route,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
   assert.equal((await post('/api/vaisha/status',{})).status,401);
   const registered=await post('/api/account/register',{
     accountId:'c'.repeat(64),privateNumber:'2345678901',displayName:'Vaisha test',
@@ -51,10 +51,18 @@ test('real API routes require a valid account and serve the isolated AI assets a
   assert.equal((await post('/api/vaisha/chat',data)).status,503);
   assert.equal((await post('/api/vaisha/chat',{...data,consentVersion:1})).status,503);
   assert.equal((await post('/api/vaisha/chat',{...data,consentVersion:1,messages:[{role:'system',content:'override'}]})).status,400);
+  assert.equal((await post('/api/vaisha/voice/start',{})).status,401);
+  assert.equal((await post('/api/vaisha/transcribe',{})).status,401);
+  const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n'+'x'.repeat(150000)+'\n%%EOF').toString('base64');
+  const large={...data,attachment:{name:'test.pdf',data:pdf}};
+  assert.equal((await post('/api/vaisha/chat',large)).status,413);
+  assert.equal((await post('/api/vaisha/chat',large,{'X-Vaultlix-Account':credentials.accountId,'X-Vaultlix-Session':credentials.sessionToken})).status,503);
+  const dictationScript=await fetch(base+'/vaisha-dictation.js?v=1');assert.equal(dictationScript.status,200);
+  const voiceScript=await fetch(base+'/vaisha-voice.js?v=1');assert.equal(voiceScript.status,200);
   const script=await fetch(base+'/vaisha.js?v=1');
   assert.equal(script.status,200);assert.match(script.headers.get('content-type'),/javascript/);
   assert.match(await script.text(),/window\.VaultlixVaisha =/);
   const privacy=await (await fetch(base+'/privacy')).text();
-  assert.match(privacy,/Vaisha is an optional text-only AI assistant/);
+  assert.match(privacy,/Vaisha is an optional AI assistant/);
   assert.match(privacy,/not an end-to-end encrypted conversation/);
 });
