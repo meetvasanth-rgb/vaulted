@@ -991,6 +991,8 @@ html.voice-transcript-ready .voice-transcript-action{display:block}
 .klipy-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;overflow:auto;margin-top:12px;min-height:0}.klipy-result{border:0;padding:0;background:#F3EEE6;border-radius:10px;overflow:hidden;cursor:pointer;min-height:110px}.klipy-result img{display:block;width:100%;height:150px;object-fit:cover}.klipy-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 2px 2px;color:#786D73;font-size:11px}.klipy-more{border:1px solid #DCCFD4;background:#fff;border-radius:10px;padding:7px 12px;color:#682C43;cursor:pointer}.klipy-status{text-align:center;color:#8A7F72;padding:30px 8px;grid-column:1/-1}
 .msg-file { display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.04); border:0.5px solid #E0D9D0; border-radius:6px; padding:8px 12px; margin-top:4px; text-decoration:none; color:#4A3F35; font-size:12px; cursor:pointer; }
 .msg-file svg { width:16px; height:16px; fill:none; stroke:#9A8C7E; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+.msg-contact-card{width:min(300px,70vw);border:1px solid #e8dfe3;border-radius:18px;background:#fff;color:#281f23;overflow:hidden;margin-top:4px;text-align:left;user-select:none;-webkit-touch-callout:none}
+.msg-contact-card summary{display:flex;align-items:center;gap:12px;padding:18px 14px;cursor:pointer;list-style:none}.msg-contact-card summary::-webkit-details-marker{display:none}.contact-card-avatar{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#f3e9ed;color:#682c43;font-size:21px;font-weight:650;flex-shrink:0}.contact-card-name{flex:1;min-width:0}.contact-card-name strong{display:block;font-size:16px;overflow-wrap:anywhere;line-height:1.3}.contact-card-name small{display:block;color:#82757b;font-size:12px;margin-top:4px;overflow-wrap:anywhere}.contact-card-actions{display:flex;border-top:1px solid #eee5e9}.contact-card-actions button{flex:1;min-width:0;padding:13px 6px;background:#fff;color:#682c43;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}.contact-card-actions button+button{border-left:1px solid #eee5e9}.contact-card-actions button:disabled{opacity:.4}.contact-card-details{padding:0 14px 12px;max-height:240px;overflow:auto}.contact-card-detail{padding:10px 0;display:flex;flex-direction:column;gap:6px;font-size:13px;overflow-wrap:anywhere;border-top:1px solid #eee5e9}.contact-card-detail button{color:#682c43;background:#f8f2f5;border-radius:10px;padding:10px}.contact-card-detail span{color:#6c6267}
 .msg-pdf-card{width:min(300px,68vw);overflow:hidden;background:#F8F5F3;border:.5px solid #DED6D2;border-radius:12px;margin-top:4px;cursor:pointer;color:#281F23}
 .msg-pdf-preview{height:170px;background:linear-gradient(145deg,#F4EFEC,#E9E0E2);display:flex;align-items:center;justify-content:center;overflow:hidden;border-bottom:.5px solid #DED6D2}
 .msg-pdf-preview img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center}
@@ -5571,6 +5573,7 @@ var qrcode=(()=>{var or=(L,T)=>()=>{try{return T||L((T={exports:{}}).exports,T),
 </script>
 
 <script src="/number-card.js"></script>
+<script src="/contact-cards.js"></script>
 
 <script>
 // ── HTTP POLLING MESSENGER — MULTI-ROOM (Phase 1) ──────────────────────
@@ -24392,7 +24395,7 @@ function wireMsgActions(div, room, msgId, replyText, isMe, rec) {
   // Text and media both start a selection on long-press. .msg-album-grid stands in
   // for a whole album: holding anywhere on it selects the message, while a quick
   // tap on one tile (handleAlbumImageTap) opens just that photo.
-  const media = div.querySelector('.msg-image, .msg-file, .msg-pdf-card, .msg-viewonce, .msg-album-grid, .msg-voice, .msg-gif, .msg-video-card');
+  const media = div.querySelector('.msg-image, .msg-file, .msg-pdf-card, .msg-contact-card, .msg-viewonce, .msg-album-grid, .msg-voice, .msg-gif, .msg-video-card');
   if (media) attachLongPress(media, msgId);
   if (textBubble) attachLongPress(textBubble, msgId);
   if (messageReplyable(rec)) {
@@ -25386,6 +25389,8 @@ function renderMessageRecord(room, rec, animate) {
       mediaHtml = safeSrc
         ? `${badge}<img class="msg-image${nativePreviewClass}" src="${safeSrc}" alt="${escHtml(rec.fileName)}" loading="lazy" decoding="async" onclick="handleImageTap(this.src, '${rec.id}')" oncontextmenu="return false" draggable="false"/>`
         : `${badge}<div class="msg-image-preview-loading" data-image-preview-msg="${escHtml(rec.id)}" role="status"></div>`;
+    } else if (VaultlixContacts.isVCard(rec.mime, rec.fileName)) {
+      mediaHtml = VaultlixContacts.render(rec.base64, rec.id, 'direct');
     } else if (isPdfAttachment(rec.mime, rec.fileName)) {
       const thumbnail = safeImageDataUri('image/jpeg', rec.pdfPreview);
       const preview = thumbnail
@@ -26093,12 +26098,46 @@ function closePdfPreview() {
   if (current?.pdf) current.pdf.destroy().catch(() => {});
 }
 
+let nativeContactEditorAvailable = false;
+window.addEventListener('vaultlix:contact-editor-capability', event => { nativeContactEditorAvailable = event.detail?.available === true; });
+// Resolve at tap time so erased/expired messages cannot leave an importable copy.
+document.addEventListener('click', event => {
+  const card = event.target.closest?.('.msg-contact-card');
+  if (!card) return;
+  event.stopPropagation();
+  if (wasJustLongPressed()) { event.preventDefault(); return; }
+  if (card.dataset.contactScope === 'direct' && selectMode) { event.preventDefault(); toggleMessageSelection(card.dataset.contactId); return; }
+  if (card.dataset.contactScope === 'group' && typeof groupSelectMode !== 'undefined' && groupSelectMode) { event.preventDefault(); togglePrivateGroupSelection(card.dataset.contactId); return; }
+  if (event.target.closest('[data-contact-view]')) {
+    const details = card.querySelector('details'); details.open = !details.open; return;
+  }
+  const button = event.target.closest('[data-contact-add]');
+  if (!button) return;
+  let data;
+  if (card.dataset.contactScope === 'group') {
+    data = privateGroups.get(activePrivateGroupId)?.messages?.find(m => m.id === card.dataset.contactId)?.attachment?.data;
+  } else { data = findMessageRec(card.dataset.contactId)?.base64; }
+  const contact = VaultlixContacts.parse(data)[Number(button.dataset.contactAdd)];
+  if (!contact) { toast('This contact is no longer available'); return; }
+  if (window.webkit?.messageHandlers?.vaultlixCall) {
+    if (!nativeContactEditorAvailable) { toast('Update Vaultlix to add this contact to your phone'); return; }
+    window.webkit.messageHandlers.vaultlixCall.postMessage({action:'addContact', contact}); return;
+  }
+  if (typeof window.VaultlixAndroid?.addContact === 'function') {
+    if (!window.VaultlixAndroid.addContact(JSON.stringify(contact))) toast('Could not open the contact editor');
+    return;
+  }
+  toast('Update Vaultlix to add this contact to your phone');
+}, true);
+window.addEventListener('vaultlix:contact-add-failed', () => toast('Could not open the contact editor'));
+
 function handleFileTap(msgId) {
   if (wasJustLongPressed()) return;
   if (selectMode) { toggleMessageSelection(msgId); return; }
   const rec = findMessageRec(msgId);
   if (!rec) return;
   if (String(rec.mime || '').startsWith('video/')) { handleVideoTap(msgId); return; }
+  if (VaultlixContacts.isVCard(rec.mime, rec.fileName)) return;
   if (isPdfAttachment(rec.mime, rec.fileName)) { openPdfPreview(rec); return; }
   downloadDataUri(`data:${rec.mime};base64,${rec.base64}`, rec.fileName);
 }

@@ -8,6 +8,9 @@ import android.content.pm.PackageManager;
 import android.content.pm.ActivityInfo;
 import android.content.ClipData;
 import android.content.Context;
+import android.content.ContentValues;
+import android.provider.ContactsContract;
+import org.json.JSONArray;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -1748,6 +1751,43 @@ public class MainActivity extends BridgeActivity {
                     } catch (Exception ignored) {
                         if (pendingSaveMediaFile == source) pendingSaveMediaFile = null;
                         source.delete();
+                    }
+                });
+                return true;
+            } catch (Exception ignored) { return false; }
+        }
+
+        @JavascriptInterface
+        public boolean addContact(String contactJson) {
+            if (contactJson == null || contactJson.length() > 32000) return false;
+            try {
+                JSONObject contact = new JSONObject(contactJson);
+                Intent insert = new Intent(Intent.ACTION_INSERT);
+                insert.setType(ContactsContract.Contacts.CONTENT_TYPE);
+                insert.putExtra(ContactsContract.Intents.Insert.NAME, contact.optString("name", "Shared contact"));
+                insert.putExtra(ContactsContract.Intents.Insert.COMPANY, contact.optString("company", ""));
+                java.util.ArrayList<ContentValues> rows = new java.util.ArrayList<>();
+                JSONArray phones = contact.optJSONArray("phones");
+                for (int i = 0; phones != null && i < Math.min(phones.length(), 20); i++) {
+                    ContentValues row = new ContentValues();
+                    row.put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE);
+                    row.put(ContactsContract.CommonDataKinds.Phone.NUMBER, phones.optString(i));
+                    row.put(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MAIN);
+                    rows.add(row);
+                }
+                JSONArray emails = contact.optJSONArray("emails");
+                for (int i = 0; emails != null && i < Math.min(emails.length(), 20); i++) {
+                    ContentValues row = new ContentValues();
+                    row.put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE);
+                    row.put(ContactsContract.CommonDataKinds.Email.ADDRESS, emails.optString(i));
+                    row.put(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_OTHER);
+                    rows.add(row);
+                }
+                insert.putParcelableArrayListExtra(ContactsContract.Intents.Insert.DATA, rows);
+                runOnUiThread(() -> {
+                    try { startActivity(insert); }
+                    catch (Exception ignored) {
+                        android.widget.Toast.makeText(MainActivity.this, "No contact editor is available.", android.widget.Toast.LENGTH_LONG).show();
                     }
                 });
                 return true;

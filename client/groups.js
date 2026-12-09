@@ -921,6 +921,8 @@ function privateGroupRowHtml(group, message, reactions, state) {
       const isVideo = String(message.attachment.mime || '').startsWith('video/');
       const card = isVideo
         ? buildVideoAttachmentHtml({ id:message.id, name:message.attachment.name, thumb:message.attachment.videoThumb, pending:!!message.pending, group:true })
+        : VaultlixContacts.isVCard(message.attachment.mime, message.attachment.name)
+        ? VaultlixContacts.render(message.attachment.data, message.id, 'group')
         : isPdfAttachment(message.attachment.mime, message.attachment.name)
         ? privateGroupPdfCardHtml(message)
         : `<div class="msg-file" onclick="openPrivateGroupAttachment('${escHtml(message.id)}')" oncontextmenu="return false">
@@ -1543,6 +1545,7 @@ function openPrivateGroupAttachment(messageId) {
   const attachment = group?.messages?.find(message => message.id === messageId)?.attachment;
   if (!attachment?.data) return;
   const mime = /^[a-z]+\/[a-z0-9.+-]+(?:;codecs=[a-z0-9.+-]+)?$/i.test(attachment.mime) ? attachment.mime : 'application/octet-stream';
+  if (VaultlixContacts.isVCard(mime, attachment.name)) return;
   if (isPdfAttachment(mime, attachment.name)) {
     const thumbnail = safeImageDataUri('image/jpeg', attachment.pdfPreview) ? attachment.pdfPreview : null;
     openPdfPreview({ mime, base64:attachment.data, fileName:attachment.name || 'Document.pdf', pdfPreview:thumbnail, pageCount:Number(attachment.pageCount) || 0 });

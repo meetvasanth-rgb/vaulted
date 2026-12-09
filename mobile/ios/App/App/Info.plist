@@ -35,6 +35,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSContactsUsageDescription</key>
+	<string>Save a shared contact to your contacts when you choose Add contact.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Vaultlix uses the camera only when you choose to make a video call or share camera media.</string>
 	<key>NSMicrophoneUsageDescription</key>

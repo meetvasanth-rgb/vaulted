@@ -7,6 +7,8 @@ import UserNotifications
 import LocalAuthentication
 import Speech
 import Photos
+import Contacts
+import ContactsUI
 import WebRTC
 import ObjectiveC.runtime
 #if DEBUG
@@ -24,7 +26,7 @@ private struct ChunkedVideoUpload {
     let mime: String
 }
 
-class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler, UIDocumentPickerDelegate, UIDocumentInteractionControllerDelegate, UIAdaptivePresentationControllerDelegate {
+class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler, UIDocumentPickerDelegate, UIDocumentInteractionControllerDelegate, UIAdaptivePresentationControllerDelegate, CNContactViewControllerDelegate {
     var window: UIWindow?
     private var observers: [NSObjectProtocol] = []
     private var audioRouteSettlesAt: Date?
@@ -1151,6 +1153,32 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
         try? FileManager.default.removeItem(at: fileURL)
     }
 
+    // System editor requires an explicit Save; never writes the address book silently.
+    private func presentAddContact(_ fields: [String: Any]) {
+        guard let presenter = topViewController(from: window?.rootViewController),
+              presenter.viewIfLoaded?.window != nil else {
+            emit(name: "vaultlix:contact-add-failed", detail: [:]); return
+        }
+        let contact = CNMutableContact()
+        contact.givenName = String(((fields["name"] as? String) ?? "Shared contact").prefix(500))
+        contact.organizationName = String(((fields["company"] as? String) ?? "").prefix(500))
+        contact.phoneNumbers = ((fields["phones"] as? [String]) ?? []).prefix(20).map {
+            CNLabeledValue(label: CNLabelPhoneNumberMain, value: CNPhoneNumber(stringValue: String($0.prefix(500))))
+        }
+        contact.emailAddresses = ((fields["emails"] as? [String]) ?? []).prefix(20).map {
+            CNLabeledValue(label: CNLabelOther, value: String($0.prefix(500)) as NSString)
+        }
+        let controller = CNContactViewController(forNewContact: contact)
+        controller.delegate = self
+        let navigation = UINavigationController(rootViewController: controller)
+        navigation.view.tintColor = UIColor(red: 104/255, green: 44/255, blue: 67/255, alpha: 1)
+        presenter.present(navigation, animated: true)
+    }
+
+    func contactViewController(_ viewController: CNContactViewController, didCompleteWith contact: CNContact?) {
+        viewController.navigationController?.dismiss(animated: true)
+    }
+
     private func presentOpenFile(_ fileURL: URL) {
         guard let presenter = topViewController(from: window?.rootViewController),
               presenter.viewIfLoaded?.window != nil else {
@@ -1265,6 +1293,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
 #endif
         if action == "ready" {
             webReady = true
+            emit(name: "vaultlix:contact-editor-capability", detail: ["available": true])
             emit(name: "vaultlix:app-state", detail: [
                 "active": window?.windowScene?.activationState == .foregroundActive
             ])
@@ -1547,6 +1576,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
                 if mime.hasPrefix("image/") { saveImageToPhotos(fileURL) }
                 else { presentSaveFile(fileURL) }
             } catch { emit(name: "vaultlix:share-image-failed", detail: [:]) }
+            return
+        }
+        if action == "addContact" {
+            guard message.frameInfo.isMainFrame,
+                  message.frameInfo.securityOrigin.host == "vaultlix.com",
+                  let contact = body["contact"] as? [String: Any] else { return }
+            presentAddContact(contact)
             return
         }
         if action == "openMedia" {
