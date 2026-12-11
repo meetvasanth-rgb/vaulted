@@ -1081,7 +1081,7 @@ function groupMessageToForwardRec(messageId) {
   if (message.attachment?.type === 'group-album') {
     const items = message.attachment.items;
     if (!Array.isArray(items) || !items.length || !items.every(item => safeImageDataUri(item.mime, item.data))) return null;
-    return { kind:'album', images:items.map(item => ({ fileName:item.name || 'vaultlix-image.jpg',
+    return { kind:'album', caption:message.attachment.caption || '', images:items.map(item => ({ fileName:item.name || 'vaultlix-image.jpg',
       mime:item.mime, base64:item.data, kind:'image', imagePreview:item.imagePreview || null })) };
   }
   const found = privateGroupAttachmentById(messageId); if (!found) return null;
@@ -1093,7 +1093,7 @@ function groupMessageToForwardRec(messageId) {
   return {
     kind:'file', fileName:attachment.name || (isImage ? 'vaultlix-image' : 'vaultlix-file'), mime, base64:attachment.data,
     isImage, pdfPreview:thumbnail, videoThumb:safeImageDataUri('image/jpeg', attachment.videoThumb) ? attachment.videoThumb : null,
-    pageCount:Number(attachment.pageCount) || 0, viewOnce:false,
+    pageCount:Number(attachment.pageCount) || 0, viewOnce:false, caption:attachment.caption || '',
   };
 }
 
@@ -1127,6 +1127,7 @@ async function forwardAttachmentToPrivateGroup(groupId, rec) {
   const payload = rec.kind === 'album'
     ? { type:'group-album', items:rec.images.map(item => itemPayload({ ...item, mime:item.mime || 'image/jpeg' })) }
     : { type:rec.isImage ? 'group-image' : 'group-file', ...itemPayload(rec) };
+  if (rec.caption) payload.caption=String(rec.caption).slice(0,2000);
   await sendPrivateGroupAttachment(payload, undefined, group.id);
   return true;
 }
@@ -1512,6 +1513,8 @@ function privateGroupViewerInfo(group, message) {
     onReact:emoji => sendPrivateGroupReaction(message.id, emoji),
     onReply:() => startPrivateGroupReply(message.id),
     onForward:() => forwardPrivateGroupMessage(message.id),
+    caption:message.attachment?.caption || '',
+    canEdit:() => derivePrivateGroupView(group.messages || [], group.hiddenIds || []).visible.some(item => item.id === message.id),
   };
 }
 

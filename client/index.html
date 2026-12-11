@@ -3617,6 +3617,7 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
   "logo": "https://vaultlix.com/icons/icon-512.png?v=20260806"
 }
 </script>
+<link rel="stylesheet" href="/image-editor.css">
 </head>
 <body>
 
@@ -5574,6 +5575,7 @@ var qrcode=(()=>{var or=(L,T)=>()=>{try{return T||L((T={exports:{}}).exports,T),
 
 <script src="/number-card.js"></script>
 <script src="/contact-cards.js"></script>
+<script src="/image-editor.js"></script>
 
 <script>
 // ── HTTP POLLING MESSENGER — MULTI-ROOM (Phase 1) ──────────────────────
@@ -21072,7 +21074,7 @@ function mediaAlbumRecord(records, albumGroupId) {
     viewOnce:false,
     pending:members.some(record => record.pending || record.kind === 'attachment-loading'),
     sendState:members.some(record => record.sendState === 'queued') ? 'queued' : 'sent',
-    caption:'',
+    caption:String(members.find(record => record.caption)?.caption || '').slice(0,2000),
     receiptState:members.every(record => record.receiptState === 'read') ? 'read'
       : members.every(record => record.receiptState === 'delivered' || record.receiptState === 'read') ? 'delivered' : null,
     albumGroupId,
@@ -23640,7 +23642,7 @@ function nativeSwipeNavigationBlocked(target) {
     '#conversation-menu.open, #qr-overlay, #connect-overlay, #call-overlay, ' +
     '.app-lock-overlay.open, .account-overlay.open, .safety-overlay.open, ' +
     '.emergency-overlay.open, .achievement-celebration.open, .achievements-overlay.open, .number-card-overlay.open, ' +
-    '.pdf-preview-overlay.open, .image-viewer-overlay, #status-composer, ' +
+    '.pdf-preview-overlay.open, .image-viewer-overlay, .image-editor-overlay, #send-img-overlay, #status-composer, ' +
     '#group-chat.selecting, #group-members.open, #group-create-overlay.open, #group-add-overlay.open'
   )) return true;
   // A message row is where swipe-to-reply starts, so a right swipe there replies and does not go back.
@@ -24455,7 +24457,7 @@ function forwardRecordsForTarget(target, recs) {
     const photoAlbum = images.length >= 2 && images.length <= 10
       && images.every(item => String(item.mime || 'image/jpeg').startsWith('image/'))
       && images.reduce((size, item) => size + (item.base64?.length || 0), 0) <= 36 * 1024 * 1024;
-    return photoAlbum ? [rec] : images.map(item => ({ ...item, kind:'file',
+    return photoAlbum ? [rec] : images.map((item,index) => ({ ...item, kind:'file', caption:index === 0 ? rec.caption || '' : '',
       isImage:String(item.mime || 'image/jpeg').startsWith('image/'), mime:item.mime || 'image/jpeg' }));
   });
 }
@@ -24623,10 +24625,10 @@ async function forwardAttachmentToRoom(target, rec) {
         imagePreview: img.imagePreview || null,
         videoThumb: img.videoThumb || null,
       }));
-      if (!await sendAlbumMessage(target, items, false)) return false;
+      if (!await sendAlbumMessage(target, items, false, undefined, rec.caption || '')) return false;
     } else {
       const file = { name: rec.fileName || 'vaultlix-file', type: rec.mime || 'application/octet-stream' };
-      if (!await sendFileMessage(target, file, rec.base64, !!rec.isImage, false, rec.mime, rec.pdfPreview, rec.pageCount, undefined, rec.videoThumb, rec.imagePreview)) return false;
+      if (!await sendFileMessage(target, file, rec.base64, !!rec.isImage, false, rec.mime, rec.pdfPreview, rec.pageCount, undefined, rec.videoThumb, rec.imagePreview, rec.caption || '')) return false;
     }
     renderRoomTabs();
     return true;
@@ -31068,32 +31070,11 @@ async function sendSelectedFilesToRoom(room, files, options = {}) {
   }
   if (!media.length) { pendingAlbum?.discard(); return; }
 
-  // Only a single photo needs the one-time-view decision. A single video
-  // sends normally, while every multi-selection skips the extra composer
-  // step and is delivered immediately as one encrypted mixed-media album.
-  const only = media[0];
-  const onlyIsImage = media.length === 1 && only.kind !== 'video' && !String(only.mime || '').startsWith('video/');
-  if (onlyIsImage) {
-    showSendImageOptions(room, media);
-    return;
-  }
+  // Every media selection is reviewed before sending so editing and captions
+  // work for a single photo, videos and mixed albums alike.
+  pendingAlbum?.discard();
+  showSendImageOptions(room, media);
 
-  const sendProgress = media.length > 1 ? null : beginPhotoSendProgress(1, 'Encrypting video…', null, only.file || null);
-  try {
-    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-    if (media.length > 1) {
-      await sendGroupedMediaItems(room, media, pendingAlbum);
-    } else {
-      await sendFileMessage(room, only.file, only.base64, false, false, only.mime, null, 0,
-        message => sendProgress?.update(message), only.videoThumb);
-    }
-  } catch (error) {
-    pendingAlbum?.discard();
-    toast('Could not send media. Please try again.');
-  } finally {
-    sendProgress?.close();
-    if (media.length === 1) pendingAlbum?.discard();
-  }
 }
 
 let pendingExternalShareFiles = [];
@@ -31279,7 +31260,7 @@ async function sendFileMessage(room, file, base64, isImage, viewOnce, mimeOverri
 // entire selection.
 // albumGroupId is encrypted inside each item and is only used by the two
 // clients to reconstruct one visual album bubble.
-async function sendGroupedMediaItems(room, media, pendingAlbum = null) {
+async function sendGroupedMediaItems(room, media, pendingAlbum = null, caption = '') {
   const albumGroupId = newMsgId();
   const sent = [];
   for (let index = 0; index < media.length; index++) {
@@ -31287,7 +31268,7 @@ async function sendGroupedMediaItems(room, media, pendingAlbum = null) {
     const isImage = item.kind !== 'video' && !String(item.mime || '').startsWith('video/');
     const record = await sendFileMessage(
       room, item.file, item.base64, isImage, false, item.mime, null, 0, null,
-      item.videoThumb, item.imagePreview, '',
+      item.videoThumb, item.imagePreview, index === 0 ? String(caption || '').slice(0,2000) : '',
       {
         albumGroupId, albumIndex:index, albumCount:media.length, deferRender:true,
         // Alert once, after the complete album has reached the server, rather
@@ -32417,85 +32398,102 @@ function beginPhotoSendProgress(count, initialMessage = '', onCancel = null, pre
 // and no album batching).
 function showSendImageOptions(room, items, options = {}) {
   const { groupMode = false, onSend } = options;
+  if (!items.length) return;
+  document.getElementById('send-img-overlay')?.remove();
   const overlay = document.createElement('div');
-  overlay.id = 'send-img-overlay';
-  overlay.className = 'send-img-overlay';
-  const first = items[0];
-  const firstIsVideo = first.kind === 'video' || String(first.mime || first.file?.type || '').startsWith('video/');
-  const viewOnceAllowed = !groupMode && items.length === 1 && !firstIsVideo;
-  const mediaLabel = items.length === 1
-    ? (firstIsVideo ? 'Video preview' : 'Photo preview')
-    : `${items.length} items`;
-  const countBadge = items.length > 1
-    ? `<div class="send-img-count">+${items.length - 1} more</div>`
-    : '';
-  // This is the sender's own freshly-picked local file, not peer data — but
-  // validated the same way regardless, for the same reason downloadDataUri
-  // is now checked centrally rather than trusting each call site: one
-  // consistent gate is easier to reason about than "this one's fine because
-  // it's local".
-  const previewSafeSrc = firstIsVideo
-    ? safeImageDataUri('image/jpeg', first.videoThumb)
-    : (safeMessageImagePreview(first.imagePreview) || safeImageDataUri(first.mime || first.file.type, first.base64));
-  const previewHtml = previewSafeSrc
-    ? (firstIsVideo
-        ? `<div class="send-img-preview-video"><img src="${previewSafeSrc}" alt="Selected video preview"/><span class="send-img-preview-play">▶</span></div>`
-        : `<img src="${previewSafeSrc}" alt="Selected photo preview"/>`)
-    : MEDIA_BLOCKED_HTML;
-  const stripHtml = items.length > 1 ? `<div class="send-img-strip" aria-label="Selected media">${items.map((item, index) => {
-    const isVideo = item.kind === 'video' || String(item.mime || item.file?.type || '').startsWith('video/');
-    const src = isVideo ? safeImageDataUri('image/jpeg', item.videoThumb) : safeMessageImagePreview(item.imagePreview);
-    return `<div class="send-img-strip-item" title="${escHtml(item.file?.name || `Item ${index + 1}`)}">${src ? `<img src="${src}" alt=""/>` : ''}${isVideo ? '<span class="send-img-strip-video">▶</span>' : ''}</div>`;
+  overlay.id = 'send-img-overlay'; overlay.className = 'send-img-overlay';
+  const isVideo = item => item.kind === 'video' || String(item.mime || item.file?.type || '').startsWith('video/');
+  const previewSrc = item => isVideo(item) ? safeImageDataUri('image/jpeg', item.videoThumb)
+    : safeMessageImagePreview(item.imagePreview) || safeImageDataUri(item.mime || item.file?.type, item.base64);
+  const firstIsVideo = isVideo(items[0]);
+  const viewOnceAllowed = !groupMode && options.allowViewOnce !== false && items.length === 1 && !firstIsVideo;
+  let selectedIndex = 0, sending = false, editing = false;
+  const mediaLabel = items.length > 1 ? `${items.length} items` : firstIsVideo ? 'Video preview' : 'Photo preview';
+  const stripHtml = items.length > 1 ? `<div class="send-img-strip" aria-label="Selected media">${items.map((item,index) => {
+    const src = previewSrc(item);
+    return `<button type="button" class="send-img-strip-item" data-media-index="${index}" aria-label="Preview item ${index+1}" aria-pressed="${index === 0}" title="${escHtml(item.file?.name || `Item ${index+1}`)}">${src ? `<img src="${src}" alt=""/>` : ''}${isVideo(item) ? '<span class="send-img-strip-video">▶</span>' : ''}</button>`;
   }).join('')}</div>` : '';
-  overlay.innerHTML = `
-    <div class="send-img-sheet">
-      <div class="send-img-sheet-head"><strong>${mediaLabel}</strong><button id="send-img-cancel" class="send-img-close" type="button" aria-label="Close">×</button></div>
-      <div class="send-img-preview">${previewHtml}${countBadge}</div>
-      ${stripHtml}
-      <div class="send-img-compose${groupMode ? ' send-img-compose-group' : ''}">
-        <textarea id="send-img-caption" placeholder="Add a caption…" maxlength="2000" aria-label="Media caption"></textarea>
-        ${groupMode ? '' : `<button id="send-img-once-toggle" class="send-img-once-toggle" type="button" aria-label="Send as view once" aria-pressed="false" title="View once"${viewOnceAllowed ? '' : ' disabled'}><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"></circle><text x="16" y="20" text-anchor="middle">1</text></svg></button>`}
-        <button id="send-img-normal" class="send-img-submit" type="button" aria-label="Send media"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 4 17 8-17 8 3-8-3-8Z"></path><path d="M7 12h14"></path></svg></button>
-      </div>
-      <div class="send-img-once-hint" id="send-img-once-hint">${groupMode ? '' : (viewOnceAllowed ? 'Tap ① to let the recipient view this once.' : items.length > 1 ? 'View once is unavailable for multiple selections.' : 'View once is currently available for photos.')}</div>
-    </div>`;
+  overlay.innerHTML = `<div class="send-img-sheet">
+    <div class="send-img-sheet-head"><strong>${mediaLabel}</strong><button id="send-img-cancel" class="send-img-close" type="button" aria-label="Close">×</button></div>
+    <div class="send-img-preview"></div>${stripHtml}
+    <div class="send-img-edit-tools"><button type="button" id="send-img-edit">Edit photo</button><small id="send-img-edit-hint">Crop, rotate, draw or add text</small></div>
+    <div class="send-img-compose${groupMode ? ' send-img-compose-group' : ''}">
+      <textarea id="send-img-caption" placeholder="Add a caption…" maxlength="2000" aria-label="Media caption"></textarea>
+      ${groupMode ? '' : `<button id="send-img-once-toggle" class="send-img-once-toggle" type="button" aria-label="Send as view once" aria-pressed="false" title="View once"${viewOnceAllowed ? '' : ' disabled'}><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"></circle><text x="16" y="20" text-anchor="middle">1</text></svg></button>`}
+      <button id="send-img-normal" class="send-img-submit" type="button" aria-label="Send media"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 4 17 8-17 8 3-8-3-8Z"></path><path d="M7 12h14"></path></svg></button>
+    </div><div class="send-img-once-hint" id="send-img-once-hint">${groupMode ? 'Your caption applies to the selected photos.' : viewOnceAllowed ? 'Tap ① to let the recipient view this once.' : 'Your caption applies to this selection.'}</div>
+  </div>`;
   document.body.appendChild(overlay);
   const close = () => overlay.remove();
-  let sending = false;
+  const refreshPreview = () => {
+    const item = items[selectedIndex], src = previewSrc(item), video = isVideo(item);
+    overlay.querySelector('.send-img-preview').innerHTML = src ? video
+      ? `<div class="send-img-preview-video"><img src="${src}" alt="Selected video preview"/><span class="send-img-preview-play">▶</span></div>`
+      : `<img src="${src}" alt="Selected photo preview"/>` : MEDIA_BLOCKED_HTML;
+    const supported = !video && /^(image\/(?:jpeg|png|webp))$/i.test(item.mime || item.file?.type || '');
+    overlay.querySelector('#send-img-edit').disabled = !supported || editing;
+    overlay.querySelector('#send-img-edit-hint').textContent = video ? 'Add a caption below' : supported ? 'Crop, rotate, draw or add text' : 'Editing is available for JPEG, PNG and WebP photos';
+    overlay.querySelectorAll?.('[data-media-index]').forEach(button => {
+      const index=Number(button.dataset.mediaIndex);button.setAttribute('aria-pressed',String(index===selectedIndex));
+      const image=button.querySelector('img'), preview=previewSrc(items[index]);if(image && preview) image.src=preview;
+    });
+  };
+  overlay.querySelectorAll?.('[data-media-index]').forEach(button => button.onclick = () => {if(editing)return;selectedIndex=Number(button.dataset.mediaIndex);refreshPreview();});
+  if (typeof options.caption === 'string') overlay.querySelector('#send-img-caption').value = options.caption.slice(0,2000);
+  overlay.querySelector('#send-img-edit').onclick = async () => {
+    if(editing || sending)return;
+    const item=items[selectedIndex];const src=safeImageDataUri(item.mime || item.file?.type,item.base64);if(!src)return;
+    editing=true;refreshPreview();
+    const restore=()=>{editing=false;if(overlay.isConnected)refreshPreview();};
+    await VaultlixImageEditor.open({src,canUse:()=>overlay.isConnected,
+      onApply:async result=>{try{const updated=await editedPhotoItem(result,item.file?.name);Object.assign(item,updated);}finally{restore();}},
+      onCancel:restore,onError:message=>{restore();toast(message);}});
+  };
   const sendAll = async (viewOnce) => {
-    if (sending) return;
-    sending = true;
-    const caption = (overlay.querySelector('#send-img-caption')?.value || '').trim();
+    if(sending || editing)return;sending=true;
+    const caption=(overlay.querySelector('#send-img-caption')?.value || '').trim();
     close();
-    const progress = beginPhotoSendProgress(items.length,
-      `Preparing ${items.length === 1 ? (firstIsVideo ? 'video' : 'photo') : items.length + ' items'}…`, null, items[0]?.file || null);
+    const progress=beginPhotoSendProgress(items.length,`Preparing ${items.length===1?(firstIsVideo?'video':'photo'):items.length+' items'}…`,null,items[0]?.file || null);
     try {
-      // Paint feedback before hashing, serialization and encryption begin.
-      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      if (onSend) {
-        await onSend(caption, viewOnce, message => progress.update(message));
-      } else if (items.length > 1) {
-        await sendAlbumMessage(room, items, viewOnce, message => progress.update(message), caption);
-      } else {
-        const { file, base64, mime, imagePreview, videoThumb, kind } = items[0];
-        const isImage = kind !== 'video' && !String(mime || file.type || '').startsWith('video/');
-        await sendFileMessage(room, file, base64, isImage, viewOnce && isImage, mime, null, 0, message => progress.update(message), videoThumb, imagePreview, caption);
+      await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+      if(onSend) await onSend(caption, viewOnce, message => progress.update(message));
+      else if(items.length>1) await sendGroupedMediaItems(room,items,null,caption);
+      else {
+        const {file,base64,mime,imagePreview,videoThumb,kind}=items[0];
+        const isImage=kind!=='video' && !String(mime || file.type || '').startsWith('video/');
+        await sendFileMessage(room,file,base64,isImage,viewOnce && isImage,mime,null,0,message=>progress.update(message),videoThumb,imagePreview,caption);
       }
-    } catch (error) {
-      toast('Could not send media. Please try again.');
-    } finally { progress.close(); }
+    } catch(error){toast('Could not send media. Please try again.');}finally{progress.close();}
   };
-  const onceBtn = overlay.querySelector('#send-img-once-toggle');
-  const onceHint = overlay.querySelector('#send-img-once-hint');
-  if (onceBtn && viewOnceAllowed) onceBtn.onclick = () => {
-    const enabled = onceBtn.dataset.enabled !== 'true';
-    onceBtn.dataset.enabled = enabled ? 'true' : 'false';
-    onceBtn.setAttribute?.('aria-pressed', enabled ? 'true' : 'false');
-    if (onceHint) onceHint.textContent = enabled ? 'View once selected. The photo disappears after it is opened.' : 'Tap ① to let the recipient view this once.';
-  };
-  overlay.querySelector('#send-img-normal').onclick = () => sendAll(onceBtn?.dataset.enabled === 'true');
-  overlay.querySelector('#send-img-cancel').onclick = close;
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  const onceBtn=overlay.querySelector('#send-img-once-toggle'),onceHint=overlay.querySelector('#send-img-once-hint');
+  if(onceBtn && viewOnceAllowed)onceBtn.onclick=()=>{const enabled=onceBtn.dataset.enabled!=='true';onceBtn.dataset.enabled=enabled?'true':'false';onceBtn.setAttribute?.('aria-pressed',String(enabled));if(onceHint)onceHint.textContent=enabled?'View once selected. The photo disappears after it is opened.':'Tap ① to let the recipient view this once.';};
+  overlay.querySelector('#send-img-normal').onclick=()=>sendAll(onceBtn?.dataset.enabled==='true');
+  overlay.querySelector('#send-img-cancel').onclick=()=>{if(editing)return;close();options.onCancel?.();};
+  overlay.addEventListener('click',event=>{if(event.target===overlay && !editing){close();options.onCancel?.();}});
+  refreshPreview();
+}
+
+async function editedPhotoItem(src, originalName = 'photo') {
+  const match=/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(src));
+  if(!match || !isValidMediaBase64(match[2]))throw new Error('Invalid edited photo');
+  const mime=match[1].toLowerCase(),base64=match[2];
+  const ext=mime==='image/png'?'png':mime==='image/webp'?'webp':'jpg';
+  const name=String(originalName || 'photo').replace(/\.[^.]+$/,'').slice(0,150)+'-edited.'+ext;
+  return {kind:'image',file:{name,type:mime},base64,mime,imagePreview:await makeTinyThumbnail(base64,mime,640,.76),videoThumb:null};
+}
+
+function editViewerPhoto(src, info, onApplied) {
+  if(!info?.onForward || !info?.canEdit?.()) {toast('This photo is no longer available');return;}
+  VaultlixImageEditor.open({src,canUse:info.canEdit,onError:toast,
+    onApply:async result=>{
+      if(!info.canEdit()) {toast('This photo is no longer available');return;}
+      const item=await editedPhotoItem(result);
+      onApplied();
+      showSendImageOptions(null,[item],{caption:info.caption || '',allowViewOnce:false,onSend:async caption=>{
+        if(!info.canEdit()) {toast('This photo is no longer available');return;}
+        showForwardAttachmentPicker({kind:'file',isImage:true,fileName:item.file.name,mime:item.mime,base64:item.base64,imagePreview:item.imagePreview,caption,viewOnce:false},{includeActiveRoom:true});
+      }});
+    }});
 }
 
 let pdfRendererPromise = null;
@@ -32972,6 +32970,8 @@ function viewerInfoForRec(room, rec) {
     subtitle: describeMessageAge(rec.ts),
     reactions: QUICK_REACTIONS,
     currentReaction: rec.reactionMine || null,
+    caption:rec.caption || '',
+    canEdit:() => !rec.viewOnce && room.messages.some(message => message.id === rec.id),
     onReact: emoji => sendReaction(room, rec.id, emoji),
     onReply: () => startReply(rec, rec.id, rec.fileName || 'Photo'),
     onForward: messageForwardable(rec) ? () => showForwardAttachmentPicker(rec) : null,
@@ -32988,6 +32988,7 @@ function buildViewerChrome(info, ctx) {
     <div class="viewer-title"><strong>${escHtml(info.title || '')}</strong><span>${escHtml(info.subtitle || '')}</span></div>
     ${ctx.hideDownload ? '' : `<button type="button" data-v="save" aria-label="Save">${icon('save')}</button>`}
     ${ctx.hideDownload ? '' : `<button type="button" data-v="share" aria-label="Share externally" title="Share to another app">${icon('share')}</button>`}
+    ${ctx.onEdit && !ctx.hideDownload ? `<button type="button" data-v="edit" aria-label="Edit a copy" title="Edit photo and add a caption"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m14 5 5 5"/></svg></button>` : ''}
     ${info.onForward ? `<button type="button" data-v="forward" aria-label="Forward">${icon('forward')}</button>` : ''}`;
   const bottom = document.createElement('div');
   bottom.className = 'viewer-bottom'; bottom.dataset.viewerUi = '1';
@@ -33007,6 +33008,7 @@ function buildViewerChrome(info, ctx) {
       // Decrypts to a temporary file on this device and opens the OS share sheet
       // (WhatsApp, Mail, …) — unlike Forward, this leaves Vaultlix's encryption.
       case 'share': { const src = ctx.getSrc(); const ext = (String(src).match(/^data:image\/(\w+)/) || [])[1] || 'jpg'; shareDataUri(src, `vaultlix-image.${ext}`); break; }
+      case 'edit': ctx.onEdit?.(); break;
       case 'forward': ctx.close(); info.onForward?.(); break;
       case 'reply': ctx.close(); info.onReply?.(); break;
       case 'react': {
@@ -33094,7 +33096,8 @@ function viewImage(src, opts) {
   // WhatsApp-style chrome when the caller says whose photo this is: a top bar
   // (back, who and when, Save, Forward) and a bottom bar (Reply, quick reactions).
   if (info) {
-    const chrome = buildViewerChrome(info, { close: () => cleanup(), getSrc: () => currentSrc, hideDownload: effectiveHideDownload });
+    const chrome = buildViewerChrome(info, { close: () => cleanup(), getSrc: () => currentSrc, hideDownload: effectiveHideDownload,
+      onEdit:info.onForward && !effectiveHideDownload ? () => editViewerPhoto(currentSrc,info,cleanup) : null });
     overlay.append(chrome.top, chrome.bottom);
   }
 

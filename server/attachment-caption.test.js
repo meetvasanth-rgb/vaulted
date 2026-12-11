@@ -45,6 +45,7 @@ function domStub() {
   });
   return {
     document: {
+      getElementById: () => null,
       createElement: () => ({ style: {}, querySelector: key => buttons[key] ||= makeNode(), addEventListener() {}, remove() {} }),
       body: { appendChild() {} },
     },
@@ -73,7 +74,7 @@ test('showSendImageOptions groupMode hides the view-once choice and shows a sing
   });
   context.showSendImageOptions(null, [{ file: { type: 'image/jpeg' }, base64: 'a' }], { groupMode: true, onSend: async () => {} });
   assert.ok(!overlayHtml.includes('id="send-img-once-toggle"'), 'groupMode must not render a view-once control at all');
-  assert.ok(overlayHtml.includes('id="send-img-normal"') && overlayHtml.includes('aria-label="Send photo"'), 'groupMode must render one send button');
+  assert.ok(overlayHtml.includes('id="send-img-normal"') && overlayHtml.includes('aria-label="Send media"'), 'groupMode must render one send button');
   assert.ok(context.buttons['#send-img-normal'].onclick, 'groupMode must still wire up the single Send button');
 });
 
@@ -145,10 +146,10 @@ test('a message with no caption text sends an empty string, not undefined/null',
 // network and crypto to run standalone (encryptMsg, uploadEncryptedAttachment,
 // the real DOM chat body, group's own send/decrypt pipeline).
 test('caption is threaded through the 1:1 send payload, local echo record, and incoming-message parser', () => {
-  assert.match(client, /async function sendFileMessage\([^)]*caption\s*=\s*''\s*\)/);
+  assert.match(client, /async function sendFileMessage\([^)]*caption\s*=\s*''[^)]*\)/);
   assert.match(client, /const payload = JSON\.stringify\(\{[^}]*caption:safeCaption/s);
   assert.match(client, /const rec = \{[\s\S]{0,400}caption:safeCaption/);
-  assert.match(client, /async function sendAlbumMessage\([^)]*caption\s*=\s*''\s*\)/);
+  assert.match(client, /async function sendAlbumMessage\([^)]*caption\s*=\s*''[^)]*\)/);
   assert.match(client, /type: 'album',\s*\n\s*viewOnce: !!viewOnce,\s*\n\s*caption: safeCaption/);
   assert.match(client, /const caption = typeof parsed\.caption === 'string' \? parsed\.caption\.slice\(0, 2000\) : '';/);
   assert.match(client, /caption: typeof parsed\.caption === 'string' \? parsed\.caption\.slice\(0, 2000\) : ''/);
@@ -171,7 +172,7 @@ test('a captioned image/album shares one combined card (has-caption) instead of 
   // anchors for the select checkbox/reaction badge/long-press menu must
   // keep finding it for captioned messages too.
   assert.match(client, /contentHtml = `<div class="msg-media-wrap\$\{captionHtml \? ' has-caption' : ''\}">\$\{mediaHtml\}\$\{captionHtml\}<\/div>`;/);
-  assert.match(client, /contentHtml = `<div class="msg-media-wrap\$\{albumCaptionHtml \? ' has-caption' : ''\}">\$\{buildAlbumGridHtml\(rec\)\}\$\{albumCaptionHtml\}<\/div>`;/);
+  assert.match(client, /contentHtml = `<div class="msg-media-wrap\$\{albumCaptionHtml \? ' has-caption' : ''\}[^`]*?">\$\{buildAlbumGridHtml\(rec\)\}\$\{albumCaptionHtml\}<\/div>`;/);
   // The modifier CSS must be scoped to .has-caption, not the bare
   // .msg-media-wrap rule that voice notes and GIFs (never captioned) also use.
   assert.match(client, /\.msg-media-wrap\.has-caption\{/);
@@ -200,4 +201,15 @@ test('private groups: sendPrivateGroupAttachment payload carries caption through
   // separate plumbing here — confirm that spread is still exactly what it
   // was before this feature (a regression here would silently drop captions).
   assert.match(groups, /const pending = \{ id:messageId, senderId:state\.accountId, attachmentId:null, attachment:payload,/);
+});
+
+test('an edited received copy cannot select view-once while choosing forwarding recipients', async () => {
+  const context = domStub();
+  vm.createContext(context);
+  vm.runInContext(extractFromClient('showSendImageOptions'), context);
+  let html = '';
+  context.document.createElement = () => ({ querySelector:key=>context.buttons[key] ||= {dataset:{},setAttribute(){}}, addEventListener(){}, remove(){}, set innerHTML(s){html=s;} });
+  context.showSendImageOptions(null,[{file:{type:'image/jpeg'},base64:'a'}],{allowViewOnce:false,onSend:async()=>{}});
+  assert.match(html,/id="send-img-once-toggle"[^>]+ disabled/);
+  assert.equal(context.buttons['#send-img-once-toggle'].onclick,undefined);
 });

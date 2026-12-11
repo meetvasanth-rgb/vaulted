@@ -69,7 +69,7 @@ function compileClientShell({ clientDir }) {
   // Every executable script now comes from a same-origin URL. `defer` keeps
   // their document order while allowing the browser to download the large
   // application code in parallel with parsing the much smaller HTML shell.
-  html = html.replace(/<script src="(\/vendor\/jsQR\.js|\/number-card\.js|\/contact-cards\.js|\/groups\.js|\/walkthrough-player\.js)"><\/script>/g,
+  html = html.replace(/<script src="(\/vendor\/jsQR\.js|\/number-card\.js|\/contact-cards\.js|\/image-editor\.js|\/groups\.js|\/walkthrough-player\.js)"><\/script>/g,
     '<script defer src="$1"></script>');
 
   const assets = new Map([

@@ -2,12 +2,14 @@
 // shell available for an offline launch. API responses, ciphertext, account
 // data, messages and keys are deliberately never written to this cache.
 
-const APP_SHELL_CACHE = 'vaultlix-app-shell-v326';
+const APP_SHELL_CACHE = 'vaultlix-app-shell-v327';
 const APP_SHELL_FILES = [
   '/',
   '/index.html',
   '/number-card.js',
   '/contact-cards.js',
+  '/image-editor.js',
+  '/image-editor.css',
   '/content-safety.js',
   '/groups.js',
   '/vendor/safety-words.js',

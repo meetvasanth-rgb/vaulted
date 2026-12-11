@@ -22,7 +22,7 @@ test('direct and group attachment sends remain visible with encrypted upload ani
   const directSelection = client.slice(client.indexOf('async function sendSelectedFilesToRoom'), client.indexOf('let pendingExternalShareFiles'));
   const imageConfirmation = client.slice(client.indexOf('function showSendImageOptions'), client.indexOf('let pdfRendererPromise'));
   assert.doesNotMatch(directSelection, /Optimising video|Sending securely/);
-  assert.match(directSelection, /media\.length > 1 \? null : beginPhotoSendProgress/);
+  assert.match(directSelection, /showSendImageOptions\(room, media\)/);
   assert.doesNotMatch(imageConfirmation, /Sending securely/);
   assert.doesNotMatch(groups, /Optimising video|Sending securely/);
   assert.doesNotMatch(client.slice(client.indexOf('async function handleFileSelect'), client.indexOf('async function sendAlbumMessage')), /Preparing photo/);

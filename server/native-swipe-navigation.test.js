@@ -32,7 +32,7 @@ test('native swipes do not take over calls, overlays, or interactive content', (
   assert.match(client, /Math\.abs\(dx\) < Math\.abs\(dy\) \* 1\.25/);
   // Composing a status (caption/audience picker) must not be interrupted by
   // an accidental back/home swipe underneath it.
-  assert.match(client, /'\.pdf-preview-overlay\.open, \.image-viewer-overlay, #status-composer, '/);
+  assert.match(client, /'\.pdf-preview-overlay\.open, \.image-viewer-overlay, \.image-editor-overlay, #send-img-overlay, #status-composer, '/);
 });
 
 test('the status viewer answers the same native back/home swipe as every other screen', () => {

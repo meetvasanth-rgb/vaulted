@@ -33,6 +33,8 @@ test('deferred scripts retain their dependency order', () => {
   const expected = [
     compiled.paths.qr,
     '/number-card.js',
+    '/contact-cards.js',
+    '/image-editor.js',
     compiled.paths.app,
     '/groups.js',
     '/walkthrough-player.js',
@@ -127,12 +129,12 @@ test('direct media picker keeps mixed photos and videos in one album', () => {
   assert.match(source, /kind:kind === 'video'.*\? 'video' : 'image'/);
   assert.match(source, /videoThumb:safeImageDataUri\('image\/jpeg', videoThumb\)/);
   assert.match(source, /handleAlbumItemTap/);
-  assert.match(source, /View once is unavailable for multiple selections/);
+  assert.match(source, /const viewOnceAllowed = !groupMode && options\.allowViewOnce !== false && items\.length === 1 && !firstIsVideo/);
   assert.match(source, /viewOnce = !!viewOnce && items\.length === 1/);
-  assert.match(source, /if \(onlyIsImage\) \{\s*showSendImageOptions\(room, media\)/);
-  assert.match(source, /async function sendGroupedMediaItems\(room, media, pendingAlbum = null\)/);
+  assert.match(source, /pendingAlbum\?\.discard\(\);\s*showSendImageOptions\(room, media\)/);
+  assert.match(source, /async function sendGroupedMediaItems\(room, media, pendingAlbum = null, caption = ''\)/);
   assert.match(source, /albumGroupId, albumIndex:index, albumCount:media\.length, deferRender:true/);
-  assert.match(source, /if \(media\.length > 1\) \{\s*await sendGroupedMediaItems\(room, media, pendingAlbum\)/);
+  assert.match(source, /items\.length>1\) await sendGroupedMediaItems\(room,items,null,caption\)/);
   assert.doesNotMatch(source, /MAX_MEDIA_ALBUM_SOURCE_BYTES/);
   assert.match(source, /function beginPendingMediaAlbum\(room, files\)/);
   assert.match(source, /selectedMediaFiles\.length > 1 \|\| selectedMediaFiles\.some\(file => file\.type\.startsWith\('video\/'\)\)[\s\S]{0,50}\? beginPendingMediaAlbum/);
