@@ -20,7 +20,7 @@ const { buildActivationFunnel } = require('./activation-funnel');
 const { detectClientKind, normalizeClientKind, normalizeClientsSeen, noteAccountClient, describeAccountClients } = require('./account-clients');
 const { suggestionRequest: avatarSuggestionRequest, parseSuggestionResponse: parseAvatarSuggestion } = require('./avatar-suggestion');
 const { SafetyStore } = require('./safety-store');
-const { guardedSocketTask } = require('./socket-task');
+const { guardedSocketTask, serializedSocketTask } = require('./socket-task');
 const { buildHistoryPage } = require('./history-page');
 const { createVaishaHandler } = require('./vaisha');
 const { createVaishaVoiceHandler } = require('./vaisha-voice');
@@ -7811,13 +7811,6 @@ wss.on('connection', (ws) => {
     const routedRegistry = ws.nativeCallOwner ? nativeCallSignalingSocketsByRoute : signalingSocketsByRoute;
     routedRegistry.set(ws.routeId, ws);
     realtimeCoordinator.registerSocket(token, ws.nativeCallOwner ? 'native' : 'web').catch(() => {});
-    // Explicit authentication acknowledgement for native call clients.
-    // URLSessionWebSocketTask may accept sends while its connection/auth
-    // handshake is still in flight; without an acknowledgement the native
-    // engine could send call-accept or ICE into that race and then wait
-    // forever. Browser clients safely ignore this envelope-free control
-    // frame, while the iOS engine uses it to flush its bounded signal queue.
-    try { ws.send(JSON.stringify({ type: 'ready' })); } catch (e) {}
     // A hang-up is terminal state, not a disposable negotiation packet. If
     // this member's socket was suspended at the instant the peer ended the
     // call, replay the short-lived marker immediately after authentication.
@@ -7848,7 +7841,7 @@ wss.on('connection', (ws) => {
     // authenticated — everything below is unchanged from before, it's just
     // registered here (post-auth) instead of unconditionally at connection
     // time.
-    ws.on('message', guardedSocketTask(ws, 'Signal socket message failed', async (raw2) => {
+    ws.on('message', serializedSocketTask(ws, 'Signal socket message failed', async (raw2) => {
       let msg2;
       try { msg2 = JSON.parse(raw2); } catch (e) { return; }
       if (!msg2 || typeof msg2.type !== 'string' || typeof msg2.envelope !== 'string') return;
@@ -8220,6 +8213,10 @@ wss.on('connection', (ws) => {
         break;
       }
     }));
+    // Native clients flush their queued invite/accept/SDP as soon as ready
+    // arrives. Install the ordered receiver before sending this acknowledgement;
+    // any awaited work between ready and the listener could lose that burst.
+    try { ws.send(JSON.stringify({ type: 'ready' })); } catch (e) {}
   }));
 });
 
