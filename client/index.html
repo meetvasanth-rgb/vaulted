@@ -6248,15 +6248,21 @@ let historyDbPromise = null;
 function historyDb() {
   if (historyDbPromise) return historyDbPromise;
   historyDbPromise = new Promise(resolve => {
+    let settled = false;
+    const finish = db => {
+      if (settled) { if (db) db.close(); return; }
+      settled = true; clearTimeout(timer); resolve(db);
+    };
+    const timer = setTimeout(() => finish(null), 5000);
     try {
-      if (!window.indexedDB) { resolve(null); return; }
+      if (!window.indexedDB) { finish(null); return; }
       const request = indexedDB.open(HISTORY_DB_NAME, 3);
       request.onupgradeneeded = () => {
+        if (settled) { request.transaction?.abort(); return; }
         const db = request.result;
         const messages = db.objectStoreNames.contains('messages')
           ? request.transaction.objectStore('messages')
           : db.createObjectStore('messages', { keyPath:['code', 'id'] });
-        // Lets history be read a page at a time, newest first, for "Load earlier messages".
         if (!messages.indexNames.contains('byRoomSeq')) messages.createIndex('byRoomSeq', ['code', 'seq']);
         if (!db.objectStoreNames.contains('attachments')) {
           const attachments = db.createObjectStore('attachments', { keyPath:['code', 'attachmentId'] });
@@ -6267,13 +6273,14 @@ function historyDb() {
       request.onsuccess = () => {
         const db = request.result;
         db.onversionchange = () => { db.close(); historyDbPromise = null; };
-        resolve(db);
+        finish(db);
       };
-      request.onerror = () => resolve(null);
-      request.onblocked = () => resolve(null);
-    } catch (error) { resolve(null); }
+      request.onerror = request.onblocked = () => finish(null);
+    } catch (error) { finish(null); }
   });
-  return historyDbPromise;
+  const job = historyDbPromise;
+  job.then(db => { if (!db && historyDbPromise === job) historyDbPromise = null; });
+  return job;
 }
 
 // The envelope worth keeping for a server message, or null if this message must
@@ -6377,19 +6384,25 @@ async function historyStoreLoadPage(code, { beforeSeq = Infinity, limit = HISTOR
   const db = await historyDb();
   if (!db) return empty;
   return new Promise(resolve => {
+    let tx, settled = false;
+    const finish = result => { if (settled) return; settled = true; clearTimeout(timer); resolve(result); };
+    const timer = setTimeout(() => {
+      finish(empty);
+      try { tx?.abort(); } catch (_) {}
+    }, 5000);
     try {
-      const tx = db.transaction('messages', 'readonly');
+      tx = db.transaction('messages', 'readonly');
       const bounded = Number.isFinite(beforeSeq);
       const range = IDBKeyRange.bound([code, 0], [code, bounded ? beforeSeq : Number.MAX_SAFE_INTEGER], false, bounded);
       const rows = [];
       const request = tx.objectStore('messages').index('byRoomSeq').openCursor(range, 'prev');
       request.onsuccess = () => {
         const cursor = request.result;
-        if (cursor && rows.length <= limit) { rows.push(cursor.value.msg); cursor.continue(); }
+        if (!settled && cursor && rows.length <= limit) { rows.push(cursor.value.msg); cursor.continue(); }
       };
-      tx.oncomplete = () => resolve({ messages:rows.slice(0, limit).reverse().filter(Boolean), hasMore:rows.length > limit });
-      tx.onerror = tx.onabort = () => resolve(empty);
-    } catch (error) { resolve(empty); }
+      tx.oncomplete = () => finish({ messages:rows.slice(0, limit).reverse().filter(Boolean), hasMore:rows.length > limit });
+      tx.onerror = tx.onabort = () => finish(empty);
+    } catch (error) { finish(empty); }
   });
 }
 
@@ -12028,13 +12041,14 @@ async function api(path, data = null, options = {}) {
   const opts = requestData
     ? { method:'POST', headers, body: JSON.stringify(requestData) }
     : { method:'GET' };
-  const pollController = path === '/api/poll' && !options.signal ? new AbortController() : null;
+  const requestTimeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 12000;
+  const pollController = (path === '/api/poll' || Number(options.timeoutMs) > 0) && !options.signal ? new AbortController() : null;
   if (options.signal || pollController) opts.signal = options.signal || pollController.signal;
   let pollTimeout = null;
   const resetPollTimeout = () => {
     if (!pollController) return;
     clearTimeout(pollTimeout);
-    pollTimeout = setTimeout(() => pollController.abort(), 12000);
+    pollTimeout = setTimeout(() => pollController.abort(), requestTimeoutMs);
   };
   resetPollTimeout();
   let res, responseText;
@@ -26786,8 +26800,8 @@ async function repairRoomKeyFromAccountBackup(room, messages) {
   try {
     const localPrivate = room.myKeyPair ? await crypto.subtle.exportKey('jwk', room.myKeyPair.privateKey) : null;
     const [latest, history] = await Promise.all([
-      api('/api/account/fetch', { accountId:state.accountId, sessionToken:state.sessionToken }),
-      api('/api/account/recovery-candidates', { accountId:state.accountId, sessionToken:state.sessionToken }),
+      api('/api/account/fetch', { accountId:state.accountId, sessionToken:state.sessionToken }, { timeoutMs:12000 }),
+      api('/api/account/recovery-candidates', { accountId:state.accountId, sessionToken:state.sessionToken }, { timeoutMs:12000 }),
     ]);
     if (requireAccountReauthenticationForRecovery(latest, history)) return false;
     const encryptedBundles = [latest?.bundle, ...((history?.candidates || []).map(item => item.bundle))].filter(Boolean);
@@ -26868,14 +26882,14 @@ function reconcileLocalHistory(room, localMessages, data) {
 
 async function restoreRoomHistory(room) {
   room.historyLoadFailed = false;
-  // 1. Paint what this device already has, without waiting for the network.
-  const localMessages = await restoreLocalHistory(room);
   try {
+    // 1. Paint what this device already has, without waiting for the network.
+    const localMessages = await restoreLocalHistory(room);
     // 2. Resume after the newest locally cached envelope. A fresh device asks
     // for only the newest bounded window, including its own previous sends.
     const syncPlan = historyRestoreSyncPlan(room, localMessages);
     const data = await api('/api/poll', syncPlan.request);
-    if (!data || data.roomGone) return;
+    if (!data || data.roomGone) throw new Error('Conversation could not be loaded. Try again.');
     if (data.error) throw new Error(data.error);
     const nowTs = Date.now();
     await repairRoomKeyFromAccountBackup(room, data.messages);
