@@ -50,3 +50,19 @@ test('a full 100 MiB attachment fits the encrypted envelope and native base64 gu
   assert.match(server,/const FIXED_BASELINE = 150 \* 1024 \* 1024/);
   assert.match(client,/MAX_VIDEO_SOURCE_BYTES = 150 \* 1024 \* 1024/);
 });
+
+
+test('a compressed result exactly at the limit is accepted despite base64 padding', async () => {
+  const vm = require('node:vm');
+  const start = client.indexOf('async function compressVideoFile(');
+  const end = client.indexOf('function createVideoAttachmentThumbnail(', start);
+  const context = { MAX_VIDEO_SOURCE_BYTES:10, MAX_COMPRESSED_VIDEO_BYTES:1,
+    nativeChunkedVideoCompressionAvailable:()=>true,
+    requestNativeVideoCompression:async()=>({ok:true,base64:'YQ==',mime:'video/mp4'}),
+    isValidMediaBase64:()=>true };
+  vm.createContext(context);vm.runInContext(client.slice(start,end),context);
+  const accepted = await context.compressVideoFile({size:2,name:'clip.mov',type:'video/quicktime'});
+  assert.equal(accepted.base64,'YQ==');
+  context.requestNativeVideoCompression=async()=>({ok:true,base64:'YWI=',mime:'video/mp4'});
+  assert.equal(await context.compressVideoFile({size:3,name:'clip.mov'}),null);
+});

@@ -32719,7 +32719,7 @@ async function compressVideoFile(file, controller = null) {
   const result = await requestNativeVideoCompression(file, controller);
   if (controller?.cancelled) return { cancelled: true };
   const compressed = typeof result?.base64 === 'string' ? result.base64 : '';
-  const compressedBytes = compressed ? Math.ceil(compressed.length * 3 / 4) : Infinity;
+  const compressedBytes = compressed ? compressed.length * 3 / 4 - (compressed.endsWith('==') ? 2 : compressed.endsWith('=') ? 1 : 0) : Infinity;
   const fitsAfterCompression = result?.ok === true && isValidMediaBase64(compressed)
     && compressedBytes < file.size && compressedBytes <= MAX_COMPRESSED_VIDEO_BYTES;
   if (fitsAfterCompression) {
