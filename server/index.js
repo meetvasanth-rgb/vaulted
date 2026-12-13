@@ -457,16 +457,16 @@ const RECLAIM_WARNING_WINDOWS = [
 // These were measured against the client's actual code, not guessed. A
 // file/GIF attachment never gets client-side compression (compressImageFile
 // in client/index.html only touches non-GIF images; the generic "File"
-// attach option never compresses anything), so a full MAX_FILE_SIZE (50MB,
+// attach option never compresses anything), so a full MAX_FILE_SIZE (100MB,
 // client/index.html) attachment is a real, legitimate send. That raw file
 // goes through base64 -> JSON-wrap -> AES-GCM encrypt -> base64 AGAIN
-// (encryptMsg in client/index.html), which comes out to about 88.9MB for a
-// 50MB input — a naive "base64 inflates ~33%" estimate (~66.7MB) misses the
+// (encryptMsg in client/index.html), which comes out to about 177.8MB for a
+// 100MB input — a naive "base64 inflates ~33%" estimate (~133.4MB) misses the
 // second base64 layer encryptMsg adds and would reject real attachments. A
 // full 5-minute voice note, measured from this app's actual MediaRecorder
 // default bitrate (~129kbps, no explicit bitrate is ever set), came out far
 // smaller (~8.17MB) and isn't the binding constraint.
-const MAX_MESSAGE_CONTENT_BYTES = 96 * 1024 * 1024; // headroom for a 50MB video after double-base64 expansion (~88.9MB)
+const MAX_MESSAGE_CONTENT_BYTES = 192 * 1024 * 1024; // headroom for a 100MB video after double-base64 expansion (~177.8MB)
 
 // A per-room budget can never bound total memory on its own — room
 // creation is attacker-controlled (rate-limited, but not capped), so

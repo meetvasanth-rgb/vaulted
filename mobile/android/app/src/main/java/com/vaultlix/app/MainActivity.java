@@ -753,7 +753,7 @@ public class MainActivity extends BridgeActivity {
                     String name = sharedDisplayName(uri, index, mime != null ? mime : declaredMime);
                     mime = ExternalShareTypes.mime(mime, declaredMime, name);
                     if ("text/vcard".equals(mime) && !name.toLowerCase(Locale.ROOT).endsWith(".vcf")) name += ".vcf";
-                    byte[] bytes = readSharedImage(uri, 50 * 1024 * 1024);
+                    byte[] bytes = readSharedImage(uri, 100 * 1024 * 1024);
                     if (bytes == null || bytes.length == 0) continue;
                     JSONObject file = new JSONObject();
                     file.put("name", name);
@@ -765,14 +765,14 @@ public class MainActivity extends BridgeActivity {
             if (uris.isEmpty() && inlineCard != null) {
                 try {
                     byte[] bytes = inlineCard.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                    if (bytes.length <= 50 * 1024 * 1024) files.put(new JSONObject()
+                    if (bytes.length <= 100 * 1024 * 1024) files.put(new JSONObject()
                             .put("name", "Shared contact.vcf").put("mime", "text/vcard")
                             .put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP)));
                 } catch (Exception ignored) { }
             }
             if (files.length() == 0) {
                 runOnUiThread(() -> android.widget.Toast.makeText(this,
-                        "Could not open the shared file. Files must be 50 MB or smaller.", android.widget.Toast.LENGTH_LONG).show());
+                        "Could not open the shared file. Files must be 100 MB or smaller.", android.widget.Toast.LENGTH_LONG).show());
                 return;
             }
             pendingExternalShareJson = files.toString();
@@ -1305,8 +1305,8 @@ public class MainActivity extends BridgeActivity {
         // the export callback.
         private final java.util.Map<String, ChunkedVideoUpload> chunkedVideoUploads = new java.util.HashMap<>();
         private static final int MAX_CHUNKED_VIDEO_SOURCE_BYTES = 150 * 1024 * 1024;
-        private static final int MAX_COMPRESSED_VIDEO_BYTES = 50 * 1024 * 1024;
-        // 720p first; if that still doesn't fit under the 50MB ceiling, one
+        private static final int MAX_COMPRESSED_VIDEO_BYTES = 100 * 1024 * 1024;
+        // 720p first; if that still doesn't fit under the 100MB ceiling, one
         // more attempt at a visibly lower resolution/bitrate rather than
         // giving up outright — never falling back to the untouched original
         // is only safe because this retry exists.
@@ -1693,14 +1693,14 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public boolean shareMedia(String dataUrl, String requestedName) {
-            if (dataUrl == null || dataUrl.length() > 72_000_000) return false;
+            if (dataUrl == null || dataUrl.length() > 144_000_000) return false;
             int marker = dataUrl.indexOf(";base64,");
             if (!dataUrl.startsWith("data:") || marker < 6) return false;
             String mime = dataUrl.substring(5, marker);
             if (!mime.matches("[A-Za-z0-9][A-Za-z0-9.+-]*/[A-Za-z0-9][A-Za-z0-9.+;=_-]*")) return false;
             try {
                 byte[] bytes = Base64.decode(dataUrl.substring(marker + 8), Base64.DEFAULT);
-                if (bytes.length == 0 || bytes.length > 50 * 1024 * 1024) return false;
+                if (bytes.length == 0 || bytes.length > 100 * 1024 * 1024) return false;
                 String safeName = requestedName == null ? "vaultlix-file" : requestedName.replaceAll("[^A-Za-z0-9._ -]", "_");
                 if (safeName.trim().isEmpty()) safeName = "vaultlix-file";
                 File directory = new File(getCacheDir(), "shared-media");
@@ -1724,14 +1724,14 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public boolean saveMedia(String dataUrl, String requestedName) {
-            if (dataUrl == null || dataUrl.length() > 72_000_000) return false;
+            if (dataUrl == null || dataUrl.length() > 144_000_000) return false;
             int marker = dataUrl.indexOf(";base64,");
             if (!dataUrl.startsWith("data:") || marker < 6) return false;
             String mime = dataUrl.substring(5, marker);
             if (!mime.matches("[A-Za-z0-9][A-Za-z0-9.+-]*/[A-Za-z0-9][A-Za-z0-9.+;=_-]*")) return false;
             try {
                 byte[] bytes = Base64.decode(dataUrl.substring(marker + 8), Base64.DEFAULT);
-                if (bytes.length == 0 || bytes.length > 50 * 1024 * 1024) return false;
+                if (bytes.length == 0 || bytes.length > 100 * 1024 * 1024) return false;
                 String safeName = requestedName == null ? "vaultlix-file" : requestedName.replaceAll("[^A-Za-z0-9._ -]", "_");
                 if (safeName.trim().isEmpty()) safeName = "vaultlix-file";
                 File directory = new File(getCacheDir(), "saved-media");
@@ -1796,14 +1796,14 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public boolean openMedia(String dataUrl, String requestedName) {
-            if (dataUrl == null || dataUrl.length() > 72_000_000) return false;
+            if (dataUrl == null || dataUrl.length() > 144_000_000) return false;
             int marker = dataUrl.indexOf(";base64,");
             if (!dataUrl.startsWith("data:") || marker < 6) return false;
             String mime = dataUrl.substring(5, marker);
             if (!mime.matches("[A-Za-z0-9][A-Za-z0-9.+-]*/[A-Za-z0-9][A-Za-z0-9.+;=_-]*")) return false;
             try {
                 byte[] bytes = Base64.decode(dataUrl.substring(marker + 8), Base64.DEFAULT);
-                if (bytes.length == 0 || bytes.length > 50 * 1024 * 1024) return false;
+                if (bytes.length == 0 || bytes.length > 100 * 1024 * 1024) return false;
                 String safeName = requestedName == null ? "vaultlix-file" : requestedName.replaceAll("[^A-Za-z0-9._ -]", "_");
                 if (safeName.trim().isEmpty()) safeName = "vaultlix-file";
                 File directory = new File(getCacheDir(), "open-media");

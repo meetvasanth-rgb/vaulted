@@ -6448,7 +6448,7 @@ function historyStoreWipeAll() {
 const ATTACHMENT_CACHE_MAX_BYTES = 600 * 1024 * 1024; // the default; Settings > Storage can change it
 const ATTACHMENT_CACHE_LIMIT_KEY = 'vaultlix_attachment_cache_limit_mb'; // its own key, never the room blob
 const ATTACHMENT_CACHE_LIMIT_CHOICES_MB = [200, 600, 1024, 2048];
-const ATTACHMENT_CACHE_MAX_ITEM_BYTES = 96 * 1024 * 1024;
+const ATTACHMENT_CACHE_MAX_ITEM_BYTES = 192 * 1024 * 1024;
 const ATTACHMENT_CACHE_TOUCH_MS = 60 * 60 * 1000;
 
 function attachmentTransaction(mode, work) {
@@ -6970,8 +6970,8 @@ let accountSyncTimer = null;
 // be generously long, not a safety mechanism in itself.
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
 const QUICK_REACTIONS = ['👍','❤️','😂','😮','😢','🙏'];
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // Per-file document/photo attachment limit.
-const MAX_COMPRESSED_VIDEO_BYTES = 50 * 1024 * 1024; // Per-video ceiling after native compression.
+const MAX_FILE_SIZE = 100 * 1024 * 1024; // Per-file document/photo attachment limit.
+const MAX_COMPRESSED_VIDEO_BYTES = 100 * 1024 * 1024; // Per-video ceiling after native compression.
 // Videos get their own, larger source-file ceiling: MAX_FILE_SIZE above stays
 // the limit for what actually goes on the wire, but a source video well
 // above that can still legitimately compress down under it. Bounded (not
@@ -12073,9 +12073,9 @@ async function api(path, data = null, options = {}) {
 }
 
 const ENCRYPTED_ATTACHMENT_PREFIX = 'obj:v1:';
-// A 25 MiB source grows to about 44.45 MiB after file base64 plus the
+// A 100 MiB source grows to about 177.8 MiB after file base64 plus the
 // encrypted envelope's base64. Keep a small allowance for JSON metadata.
-const MAX_ENCRYPTED_ATTACHMENT_BYTES = 96 * 1024 * 1024;
+const MAX_ENCRYPTED_ATTACHMENT_BYTES = 192 * 1024 * 1024;
 // Album members are separate encrypted attachment objects, so this ceiling
 // applies independently to each selected photo or video.
 const ATTACHMENT_DOWNLOAD_RETRY_DELAYS_MS = [0, 500, 1500, 4000];
@@ -21055,7 +21055,7 @@ function rememberCallHistoryAlias(record, aliasId) {
 }
 
 // New media albums keep every photo/video as its own encrypted attachment.
-// That preserves the per-item 50 MB ceiling and avoids constructing one very
+// That preserves the per-item 100 MB ceiling and avoids constructing one very
 // large encrypted object in memory. Records sharing albumGroupId are folded
 // back into one display-only album so the chat still behaves like a single
 // WhatsApp-style media bubble.
@@ -30970,7 +30970,7 @@ async function sendSelectedFilesToRoom(room, files, options = {}) {
     toast(tooLargeVideos.length === 1 ? `“${tooLargeVideos[0]}” too large — maximum 150MB` : `${tooLargeVideos.length} videos skipped — maximum 150MB each`);
   }
   if (tooLarge.length) {
-    toast(tooLarge.length === 1 ? `“${tooLarge[0]}” too large — maximum 50MB` : `${tooLarge.length} files skipped — maximum 50MB each`);
+    toast(tooLarge.length === 1 ? `“${tooLarge[0]}” too large — maximum 100MB` : `${tooLarge.length} files skipped — maximum 100MB each`);
   }
   if (!valid.length) return;
 
@@ -31016,10 +31016,10 @@ async function sendSelectedFilesToRoom(room, files, options = {}) {
         currentVideoController = null;
         if (isVideo && compressedVideo?.cancelled) continue;
         // Never fall back to the raw original when a video genuinely needed
-        // compression and could not get under 50MB — this used to silently
+        // compression and could not get under 100MB — this used to silently
         // upload the oversized file instead.
         if (isVideo && !compressedVideo) {
-          toast(`“${file.name}” couldn’t be compressed under 50MB — try a shorter or lower-resolution video`);
+          toast(`“${file.name}” couldn’t be compressed under 100MB — try a shorter or lower-resolution video`);
           continue;
         }
         const preparedFile = compressedVideo
@@ -31256,7 +31256,7 @@ async function sendFileMessage(room, file, base64, isImage, viewOnce, mimeOverri
 
 // Upload every album member as an independent encrypted attachment. This is
 // intentionally sequential: it avoids constructing one huge encrypted object
-// while preserving 50 MB per photo/video instead of imposing 50 MB on the
+// while preserving 100 MB per photo/video instead of imposing 100 MB on the
 // entire selection.
 // albumGroupId is encrypted inside each item and is only used by the two
 // clients to reconstruct one visual album bubble.

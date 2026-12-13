@@ -27,8 +27,8 @@ final class ShareViewController: UIViewController {
     private let appGroup = "group.com.vaultlix.app"
     private let appLockKey = "vaultlix.share.app-lock.v1"
     private let appLockFailureKey = "vaultlix.share.app-lock-failures.v1"
-    private let maximumSourceBytes = 50 * 1024 * 1024
-    private let maximumEncryptedBytes = 96 * 1024 * 1024
+    private let maximumSourceBytes = 100 * 1024 * 1024
+    private let maximumEncryptedBytes = 192 * 1024 * 1024
     private var started = false
     private var preparedAttachments: [PreparedAttachment] = []
     private var rooms: [NativeCallRoom] = []
@@ -176,7 +176,7 @@ final class ShareViewController: UIViewController {
         func loadProvider(at index: Int) {
             guard providers.indices.contains(index) else {
                 self.preparedAttachments = loaded.sorted { $0.0 < $1.0 }.map(\.1)
-                guard !self.preparedAttachments.isEmpty else { self.showFailure("The selected attachment could not be read or was larger than 50 MB."); return }
+                guard !self.preparedAttachments.isEmpty else { self.showFailure("The selected attachment could not be read or was larger than 100 MB."); return }
                 if let config = self.loadAppLockConfig() { self.showAppLock(config) } else { self.showRecipients() }
                 return
             }
