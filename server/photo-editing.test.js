@@ -44,3 +44,29 @@ test('view-once photos have no edit entry point; received copies cannot pretend 
  assert.match(client,/onEdit:info.onForward && !effectiveHideDownload/);assert.match(client,/caption:info.caption \|\| '',allowViewOnce:false/);
  const code=fs.readFileSync('client/image-editor.js','utf8');assert.doesNotMatch(code,/fetch\(|localStorage|sessionStorage|indexedDB/);assert.match(code,/if\(!available\(\)\)return/);
 });
+
+test('crop taps keep the same box, while moves and corner resizes stay inside the photo',()=>{
+ const box={x:100,y:80,width:400,height:300};
+ assert.equal(editor.cropHit(box,{x:250,y:200},15),'move');
+ assert.equal(editor.cropHit(box,{x:101,y:81},15),'nw');
+ assert.deepEqual(editor.adjustCrop(box,{x:250,y:200},{x:250,y:200},'move',800,600),box);
+ assert.deepEqual(editor.adjustCrop(box,{x:250,y:200},{x:300,y:230},'move',800,600),{x:150,y:110,width:400,height:300});
+ assert.deepEqual(editor.adjustCrop(box,{x:100,y:80},{x:120,y:100},'nw',800,600),{x:120,y:100,width:380,height:280});
+ assert.deepEqual(editor.adjustCrop(box,{x:250,y:200},{x:2000,y:2000},'move',800,600),{x:400,y:300,width:400,height:300});
+ assert.deepEqual(box,{x:100,y:80,width:400,height:300});
+});
+test('typed text has an immediate default position and can be repositioned without a separate placement step',()=>{
+ const text=editor.textStep('Murugan thunai','#f43f5e',30,800,600);
+ assert.equal(text.text,'Murugan thunai');assert.ok(text.x>=0&&text.x<800);assert.ok(text.y>=0&&text.y<600);
+ assert.equal(editor.textStep('   ','#fff',30,800,600),null);
+ const moved=editor.textStep('Murugan thunai','#fff',30,800,600,{x:150,y:200});
+ assert.equal(moved.x,150);assert.equal(moved.y,200);
+});
+test('editor actions use SVG symbols with accessible names',()=>{
+ for(const action of ['crop','rotate','pen','text','undo','reset','done','cancel'])assert.match(editor.icon(action),/^<svg/);
+ const code=fs.readFileSync('client/image-editor.js','utf8');
+ assert.match(code,/if\(next===mode\)return/);
+ assert.match(code,/input\.addEventListener\('input',syncText\)/);
+ assert.match(code,/input\.blur\(\);if\(!commitText\(\)\|\|!commitCrop\(\)\)return/);
+ assert.doesNotMatch(code,/>Crop<\/button>|>Reset<\/button>/);
+});

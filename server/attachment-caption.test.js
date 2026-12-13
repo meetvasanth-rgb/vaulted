@@ -53,6 +53,7 @@ function domStub() {
     safeMessageImagePreview: () => '',
     safeImageDataUri: () => '',
     MEDIA_BLOCKED_HTML: '',
+    VaultlixImageEditor: {icon:()=>'<svg></svg>'},
     beginPhotoSendProgress: () => ({ update() {}, close() {} }),
     requestAnimationFrame: fn => fn(),
     setTimeout: fn => fn(),

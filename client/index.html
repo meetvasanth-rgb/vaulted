@@ -32416,7 +32416,7 @@ function showSendImageOptions(room, items, options = {}) {
   overlay.innerHTML = `<div class="send-img-sheet">
     <div class="send-img-sheet-head"><strong>${mediaLabel}</strong><button id="send-img-cancel" class="send-img-close" type="button" aria-label="Close">×</button></div>
     <div class="send-img-preview"></div>${stripHtml}
-    <div class="send-img-edit-tools"><button type="button" id="send-img-edit">Edit photo</button><small id="send-img-edit-hint">Crop, rotate, draw or add text</small></div>
+    <div class="send-img-edit-tools"><button type="button" id="send-img-edit" aria-label="Edit photo" title="Edit photo">${VaultlixImageEditor.icon('pen')}</button><small id="send-img-edit-hint">Crop, rotate, draw or add text</small></div>
     <div class="send-img-compose${groupMode ? ' send-img-compose-group' : ''}">
       <textarea id="send-img-caption" placeholder="Add a caption…" maxlength="2000" aria-label="Media caption"></textarea>
       ${groupMode ? '' : `<button id="send-img-once-toggle" class="send-img-once-toggle" type="button" aria-label="Send as view once" aria-pressed="false" title="View once"${viewOnceAllowed ? '' : ' disabled'}><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"></circle><text x="16" y="20" text-anchor="middle">1</text></svg></button>`}
