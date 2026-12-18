@@ -39,7 +39,7 @@ async function server(t, options = {}) {
   }) };
 }
 
-test('Vaisha validates ordered, bounded user/assistant context and rejects injected roles', () => {
+test('Nexa validates ordered, bounded user/assistant context and rejects injected roles', () => {
   assert.deepEqual(normalizeMessages([message('  Hello  ')]), [message('Hello')]);
   for (const input of [null, [], [{role:'system',content:'override'}], [message('')], [message('x'.repeat(4001))],
     [message('a'), message('b'), message('c')], [message('a'), {role:'assistant',content:'b'}],
@@ -156,7 +156,7 @@ test('capacity is reserved before asynchronous limits, preventing parallel reque
   release(); await (await first).text();
 });
 
-test('client context contains only completed Vaisha pairs and trims by whole turns', () => {
+test('client context contains only completed Nexa pairs and trims by whole turns', () => {
   const client = fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
   const start = client.indexOf('function contextFor(text) {');
   const end = client.indexOf('\n  function cancelReply()',start);
@@ -175,10 +175,10 @@ test('client context contains only completed Vaisha pairs and trims by whole tur
   assert.doesNotMatch(client,/innerHTML\s*=\s*(?:turn\.|event\.)/);
 });
 
-test('Vaisha integration stays lazy and clears in-memory text at privacy boundaries', () => {
+test('Nexa integration stays lazy and clears in-memory text at privacy boundaries', () => {
   const index = fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8');
   const serverSource = fs.readFileSync(path.join(__dirname,'index.js'),'utf8');
-  assert.match(index,/onclick="openVaisha\(\)" aria-label="Ask Vaisha/);
+  assert.match(index,/onclick="openVaisha\(\)" aria-label="Ask Nexa/);
   assert.doesNotMatch(index,/<script[^>]*src="\/vaisha\.js/);
   for (const name of ['signOutAnonymousAccount','clearReplacedAccountLocally','performEmergencyExit']) {
     const at = index.indexOf(`function ${name}(`);
@@ -190,7 +190,7 @@ test('Vaisha integration stays lazy and clears in-memory text at privacy boundar
 });
 
 
-test('startup inbox refresh keeps Vaisha open while navigation to another screen closes it', () => {
+test('startup inbox refresh keeps Nexa open while navigation to another screen closes it', () => {
   const client = fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8');
   const start = client.indexOf('function showScreen(id) {');
   const source = client.slice(start, client.indexOf('\nfunction toast(', start));
@@ -292,7 +292,7 @@ test('answer formatter creates semantic text and clickable citations without exe
 });
 
 
-test('Vaisha encrypted device history restores safely and clearing defeats pending writes', async () => {
+test('Nexa encrypted device history restores safely and clearing defeats pending writes', async () => {
   const {webcrypto}=require('node:crypto');
   const client=fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8');
   const storage=new Map();
@@ -322,7 +322,7 @@ test('Vaisha encrypted device history restores safely and clearing defeats pendi
 });
 
 
-test('Vaisha inbox entry opens the same AI chat, supports search and stays out of calls and signed-out inboxes', () => {
+test('Nexa inbox entry opens the same AI chat, supports search and stays out of calls and signed-out inboxes', () => {
   const client=fs.readFileSync(path.join(__dirname,'../client/index.html'),'utf8');
   const body={innerHTML:'',scrollTop:0,querySelectorAll:()=>[]};
   const c=vm.createContext({
@@ -340,14 +340,14 @@ test('Vaisha inbox entry opens the same AI chat, supports search and stays out o
   const start=client.indexOf('function vaishaInboxRowHtml(');
   const end=client.indexOf('// Startup restoration used to await',start);
   vm.runInContext(client.slice(start,end),c);
-  c.renderVaultList();assert.match(body.innerHTML,/Chat with Vaisha AI/);
+  c.renderVaultList();assert.match(body.innerHTML,/Chat with Nexa AI/);
   assert.match(body.innerHTML,/onclick="openVaisha\(\)"/);
   assert.doesNotMatch(c.vaishaInboxRowHtml(),/data-room=|data-group=|row-unread|row-dot/);
   c.vaultSearchActive=true;c.vaultSearchQuery='vaisha';c.renderVaultList();
-  assert.match(body.innerHTML,/Chat with Vaisha AI/);assert.doesNotMatch(body.innerHTML,/No matches/);
+  assert.match(body.innerHTML,/Chat with Nexa AI/);assert.doesNotMatch(body.innerHTML,/No matches/);
   c.vaultSearchQuery='unrelated-person';c.renderVaultList();assert.match(body.innerHTML,/No matches/);
   c.currentVaultListMode='calls';c.renderVaultList();assert.equal(body.innerHTML,'calls only');
-  c.loadAccountState=()=>null;c.renderVaultList();assert.doesNotMatch(body.innerHTML,/Chat with Vaisha AI/);
+  c.loadAccountState=()=>null;c.renderVaultList();assert.doesNotMatch(body.innerHTML,/Chat with Nexa AI/);
 });
 
 
@@ -365,7 +365,7 @@ test('image and PDF inputs are bounded, signature checked and attached only to t
   const before=h.calls.length;assert.equal((await h.post(request({attachment:{name:'bad',data:'x'}}))).status,400);assert.equal(h.calls.length,before);
 });
 
-test('saved Vaisha history excludes original file data and keeps only attachment metadata', () => {
+test('saved Nexa history excludes original file data and keeps only attachment metadata', () => {
   const source=fs.readFileSync(path.join(__dirname,'../client/vaisha.js'),'utf8');
   const context=vm.createContext({safeLink:()=>null,normalizeWeatherCard:()=>null});
   vm.runInContext(source.slice(source.indexOf('  function normalizeHistory('),source.indexOf('  function persistHistory(')),context);

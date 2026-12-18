@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http'),{EventEmitter,once}=require('node:events');
 const {WebSocket}=require('ws'),{createElevenLabsVoice}=require('./vaisha-elevenlabs');
 const accountId='a'.repeat(64);
-const configuration={platform_settings:{auth:{enable_auth:true},privacy:{record_voice:false,retention_days:0}},conversation_config:{agent:{prompt:{llm:'custom-llm',custom_llm:{url:'https://api.anthropic.com/v1/chat/completions',model_id:'claude-sonnet-5-5'}}}}};
+const configuration={platform_settings:{auth:{enable_auth:true},privacy:{record_voice:false,retention_days:0}},conversation_config:{agent:{prompt:{llm:'custom-llm',temperature:1,custom_llm:{url:'https://api.anthropic.com/v1/',model_id:'claude-sonnet-5-5'}}}}};
 async function harness(t,options={}){
  const calls=[],providers=[];
  class Provider extends EventEmitter{
@@ -53,4 +53,13 @@ test('provider pings are answered without exposing internal errors or sensitive 
  const h=await harness(t),{ws,events}=await h.connect();await tick();const provider=h.providers[0];
  provider.emit('message',JSON.stringify({type:'ping',ping_event:{event_id:5}}));provider.emit('message',JSON.stringify({type:'internal_debug',secret:'never-forward'}));await tick();
  assert.deepEqual(provider.sent.at(-1),{type:'pong',event_id:5});assert.ok(!JSON.stringify(events).includes('never-forward'));ws.close();
+});
+
+
+test('Claude voice rejects endpoint URLs and unsupported temperature before starting a provider call',async t=>{
+ for(const change of [p=>{p.custom_llm.url='https://api.anthropic.com/v1/chat/completions';},p=>{p.temperature=0;}]){
+  const config=structuredClone(configuration);change(config.conversation_config.agent.prompt);
+  const h=await harness(t,{fetchImpl:async()=>({ok:true,json:async()=>config})});
+  const {ws}=await h.connect();await once(ws,'close');assert.equal(h.providers.length,0);
+ }
 });

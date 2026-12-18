@@ -22,7 +22,8 @@ CREATE INDEX IF NOT EXISTS vaisha_voice_grant_invite_idx ON vaisha_voice_grants(
 `;
 function codeHash(code) {
   if (typeof code !== 'string' || code.length > 64) return null;
-  const canonical = code.trim().toUpperCase().replace(/[\s-]+/g, '');
+  // Preserve the hash identity of old VAISHA codes after the displayed brand changes.
+  const canonical = code.trim().toUpperCase().replace(/[\s-]+/g, '').replace(/^NEXA/, 'VAISHA');
   if (!/^VAISHA[A-HJ-NP-Z2-9]{16}$/.test(canonical)) return null;
   return crypto.createHash('sha256').update('vaultlix-vaisha-voice\0' + canonical).digest('hex');
 }
@@ -36,7 +37,7 @@ class VoiceAccessStore {
     return result.rows.length > 0;
   }
   async create({ targetAccountId=null, expiryHours=168 } = {}) {
-    const code='VAISHA-'+Array.from(crypto.randomBytes(16),b=>ALPHABET[b & 31]).join('').match(/.{4}/g).join('-');
+    const code='NEXA-'+Array.from(crypto.randomBytes(16),b=>ALPHABET[b & 31]).join('').match(/.{4}/g).join('-');
     const id=crypto.randomUUID(), createdAt=this.now(), expiresAt=createdAt+expiryHours*3600000;
     await this.pool().query(`INSERT INTO vaisha_voice_invites
       (invite_id,code_hash,target_account_id,created_at,expires_at) VALUES ($1,$2,$3,$4,$5)`,
@@ -118,7 +119,7 @@ function createVoiceAccessHandler({ store, authenticate, rateLimited, findAccoun
         return reply(res,201,await store.create({targetAccountId,expiryHours}));
       }
       if (method!=='POST') return reply(res,405,{error:'Use POST.'});
-      if (!/^[a-f0-9]{64}$/.test(data?.accountId || '') || !authenticate(data.accountId,data.sessionToken)) return reply(res,401,{error:'Sign in to use Vaisha voice.'});
+      if (!/^[a-f0-9]{64}$/.test(data?.accountId || '') || !authenticate(data.accountId,data.sessionToken)) return reply(res,401,{error:'Sign in to use Nexa voice.'});
       if (path==='/api/vaisha/voice/access') return reply(res,200,{allowed:await store.hasAccess(data.accountId),configured:configured()});
       if (path!=='/api/vaisha/voice/redeem') return reply(res,404,{error:'Not found.'});
       if (await rateLimited(`vaisha-voice-redeem:${data.accountId}`,8,3600000) || await rateLimited(`vaisha-voice-redeem-ip:${ip}`,24,3600000)) return reply(res,429,{error:'Too many code attempts. Please try again later.'});

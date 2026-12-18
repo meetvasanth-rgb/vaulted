@@ -1,4 +1,4 @@
-/* Vaisha is deliberately isolated from the messenger's rooms, keys and stores. */
+/* Nexa is deliberately isolated from the messenger's rooms, keys and stores. */
 (() => {
   'use strict';
   const MAX_USER_CHARS = 4000;
@@ -29,18 +29,18 @@
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-label', 'Vaisha AI chat');
+    panel.setAttribute('aria-label', 'Nexa AI chat');
     panel.innerHTML = `<header class="vaisha-head">
       <button type="button" data-action="close" aria-label="Back to chats">‹</button>
       <span class="vaisha-avatar" aria-hidden="true"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg></span>
-      <div class="vaisha-heading"><h1>Vaisha AI</h1><span>Text by OpenAI · Voice by ElevenLabs & Claude</span></div>
-      <button type="button" data-action="info" aria-label="About Vaisha" aria-expanded="false">ⓘ</button>
+      <div class="vaisha-heading"><h1>Nexa AI</h1><span>Text by OpenAI · Voice by ElevenLabs & Claude</span></div>
+      <button type="button" data-action="info" aria-label="About Nexa" aria-expanded="false">ⓘ</button>
       <button type="button" data-action="new" class="vaisha-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14v6Z"/></svg><span>New chat</span></button>
-      <button type="button" data-action="voice" class="vaisha-live-trigger" aria-label="Start live voice with Vaisha" title="Live voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6M8 5v14M12 3v18M16 7v10M20 9v6"/></svg></button>
+      <button type="button" data-action="voice" class="vaisha-live-trigger" aria-label="Start live voice with Nexa" title="Live voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6M8 5v14M12 3v18M16 7v10M20 9v6"/></svg></button>
     </header>
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
-      <p>Vaisha can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
-      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Live voice uses ElevenLabs with Claude for replies. Microphone audio and the spoken conversation are processed by ElevenLabs and its AI providers while connected. Live voice does not receive your text history or files. Live voice is not recorded or saved by Vaultlix. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. ElevenLabs and its AI providers process voice under their own privacy policies. Vaisha cannot read your private chats, hidden chats or contacts.</p>
+      <p>Nexa can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
+      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Live voice uses ElevenLabs with Claude for replies. Microphone audio and the spoken conversation are processed by ElevenLabs and its AI providers while connected. Live voice does not receive your text history or files. Live voice is not recorded or saved by Vaultlix. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. ElevenLabs and its AI providers process voice under their own privacy policies. Nexa cannot read your private chats, hidden chats or contacts.</p>
       <p>Vaultlix does not save these AI messages to your account. Your latest 30 exchanges are saved encrypted on this device so you can return to them. App Lock hides the conversation. New chat, sign-out or Emergency Exit clears this local history. Clearing here does not delete any records OpenAI may retain under its policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
       <a href="https://elevenlabs.io/privacy-policy" target="_blank" rel="noopener noreferrer">ElevenLabs privacy policy</a>
@@ -50,7 +50,7 @@
       <strong>Live voice is invite-only</strong>
       <p>Enter the one-time code shared with you to enable voice for this Vaultlix account.</p>
       <label for="vaisha-voice-code">Invitation code</label>
-      <input id="vaisha-voice-code" maxlength="64" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="VAISHA-XXXX-XXXX-XXXX-XXXX">
+      <input id="vaisha-voice-code" maxlength="64" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="NEXA-XXXX-XXXX-XXXX-XXXX">
       <div><button type="submit">Enable voice</button><button type="button" data-action="voice-invite-cancel">Cancel</button></div>
       <p class="vaisha-voice-invite-status" role="status"></p>
     </form>
@@ -61,10 +61,10 @@
     <div class="vaisha-error" role="alert" hidden></div>
     <form class="vaisha-composer"><input type="file" id="vaisha-file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden>
       <button type="button" class="vaisha-composer-icon" data-action="attach" aria-label="Attach an image or PDF" title="Image or PDF · up to 5 MB"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
-      <label class="vaisha-sr" for="vaisha-input">Message Vaisha</label>
-      <textarea id="vaisha-input" rows="1" maxlength="4000" placeholder="Ask Vaisha…" autocomplete="off" enterkeyhint="send"></textarea>
+      <label class="vaisha-sr" for="vaisha-input">Message Nexa</label>
+      <textarea id="vaisha-input" rows="1" maxlength="4000" placeholder="Ask Nexa…" autocomplete="off" enterkeyhint="send"></textarea>
       <button type="button" class="vaisha-composer-icon" data-action="dictation" aria-label="Record a voice message" title="Voice input"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>
-      <button type="submit" aria-label="Send to Vaisha">↑</button>
+      <button type="submit" aria-label="Send to Nexa">↑</button>
       <button type="button" data-action="stop" hidden>Stop</button>
       <div class="vaisha-dictation-controls" hidden>
         <button type="button" class="vaisha-composer-icon" data-action="dictation-cancel" aria-label="Cancel recording"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
@@ -110,7 +110,7 @@
         input.dispatchEvent(new Event('input')); input.focus();
       }
       if (action === 'close') close();
-      if (action === 'new' && (!turns.length || confirm('Clear this Vaisha conversation and start a new chat?'))) {
+      if (action === 'new' && (!turns.length || confirm('Clear this Nexa conversation and start a new chat?'))) {
         clearVoiceInvite(); window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); clearAttachment(); cancelReply(); turns = []; bridge?.clearHistory?.(); errorBox.hidden = true; render();
       }
       if (action === 'stop') { cancelReply(); render(); }
@@ -257,19 +257,19 @@
 
   async function startVoice() {
     if(!usable()||!configured||controller||voiceActive||dictationActive||voiceStartPending)return;
-    if(bridge?.hasActiveCall?.()){showError('End your current call before starting Vaisha voice.');return;}
+    if(bridge?.hasActiveCall?.()){showError('End your current call before starting Nexa voice.');return;}
     if(pendingAttachment){showError('Send or remove the attachment before starting live voice.');return;}
     const flow=++voiceFlow;voiceStartPending=true;updateControls();
     try {
       const access=await requestVoiceAccess('access');
       if(!access)return;
-      if(!access.configured)throw new Error('Vaisha voice is temporarily unavailable.');
+      if(!access.configured)throw new Error('Nexa voice is temporarily unavailable.');
       if(!access.allowed){
         panel.querySelector('.vaisha-voice-invite').hidden=false;
         panel.querySelector('#vaisha-voice-code').focus();return;
       }
       panel.querySelector('.vaisha-voice-invite').hidden=true;
-      if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=2';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
+      if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=3';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
       await voiceModulePromise;if(!usable()||flow!==voiceFlow||!voiceStartPending||document.hidden)return;
       const account=identity();
       await window.VaultlixVaishaVoice.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
@@ -444,7 +444,7 @@
       const welcomeMark = element('span', 'vaisha-welcome-mark');
       welcomeMark.setAttribute('aria-hidden', 'true');
       welcomeMark.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg>';
-      welcome.append(welcomeMark, element('h2', '', 'A little help, from Vaisha.'),
+      welcome.append(welcomeMark, element('h2', '', 'A little help, from Nexa.'),
         element('p', '', 'Questions, words, ideas—where shall we start?'));
       const starters = element('div', 'vaisha-starters');
       for (const prompt of ['Write a birthday wish', 'Help me reply to a message', 'Plan an event', 'Translate a message', 'Suggest a film to watch', 'Tell me a story']) {
@@ -462,8 +462,8 @@
       for (const file of turn.attachments || []) user.appendChild(element('small','vaisha-sent-file',`📎 ${file.name} · original not retained`));
       list.appendChild(user);
       const reply = element('article', 'vaisha-message vaisha-assistant');
-      reply.setAttribute('aria-label', 'Vaisha');
-      reply.appendChild(element('span', 'vaisha-reply-label', 'Vaisha'));
+      reply.setAttribute('aria-label', 'Nexa');
+      reply.appendChild(element('span', 'vaisha-reply-label', 'Nexa'));
       if(turn.weather) reply.appendChild(renderWeatherCard(turn.weather));
       reply.appendChild(renderRichText(turn.assistant || (turn.state === 'pending' ? 'Thinking…' : 'No reply received.'), turn.citations || []));
       if (turn.citations?.length) {
@@ -481,7 +481,7 @@
       }
       if (turn.state === 'stopped') reply.appendChild(element('small', 'vaisha-turn-note', 'Stopped'));
       if (turn.state === 'error') reply.appendChild(element('small', 'vaisha-turn-note', 'Reply incomplete · send your question again to retry'));
-      if (turn.truncated) reply.appendChild(element('small', 'vaisha-turn-note', 'Reply shortened · ask Vaisha to continue'));
+      if (turn.truncated) reply.appendChild(element('small', 'vaisha-turn-note', 'Reply shortened · ask Nexa to continue'));
       list.appendChild(reply);
     }
     list.setAttribute('aria-busy', String(!!controller));
@@ -495,7 +495,7 @@
     requestAnimationFrame(() => { paintQueued = false; render(); });
   }
 
-  // Send only complete turns typed in Vaisha. Bound by pairs, so truncation
+  // Send only complete turns typed in Nexa. Bound by pairs, so truncation
   // cannot leave an assistant answer without the question that preceded it.
   function contextFor(text) {
     const pairs = turns.filter(turn => turn.state === 'complete').slice(-9);
@@ -530,7 +530,7 @@
     const requestGeneration = ++generation;
     const requestController = controller = new AbortController();
     const timeout = setTimeout(() => requestController.abort(), 70000);
-    statusLine.textContent = 'Vaisha is replying…';
+    statusLine.textContent = 'Nexa is replying…';
     render(); list.scrollTop = list.scrollHeight;
     persistHistory();
     let reader;
@@ -542,9 +542,9 @@
       });
       if (!response.ok) {
         const failure = await response.json().catch(() => ({}));
-        throw new Error(typeof failure.error === 'string' ? failure.error : 'Vaisha could not respond. Try again later.');
+        throw new Error(typeof failure.error === 'string' ? failure.error : 'Nexa could not respond. Try again later.');
       }
-      if (!response.headers.get('content-type')?.includes('text/event-stream') || !response.body?.getReader) throw new Error('Vaisha returned an unreadable reply.');
+      if (!response.headers.get('content-type')?.includes('text/event-stream') || !response.body?.getReader) throw new Error('Nexa returned an unreadable reply.');
       reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '', finished = false;
@@ -552,7 +552,7 @@
         const chunk = await reader.read();
         if (requestGeneration !== generation || !usable()) return;
         buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream:true });
-        if (buffer.length > 128 * 1024) throw new Error('Vaisha’s reply was too large.');
+        if (buffer.length > 128 * 1024) throw new Error('Nexa’s reply was too large.');
         let boundary;
         while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
           const frame = buffer.slice(0, boundary.index);
@@ -561,7 +561,7 @@
           if (!data) continue;
           const event = JSON.parse(data);
           if (event.type === 'delta' && typeof event.text === 'string') {
-            if (turn.assistant.length + event.text.length > 16000) throw new Error('Vaisha’s reply was too large.');
+            if (turn.assistant.length + event.text.length > 16000) throw new Error('Nexa’s reply was too large.');
             turn.assistant += event.text; queueRender();
           } else if (event.type === 'citation' && turn.citations.length < 40) {
             const c = event.citation;
@@ -572,20 +572,20 @@
           } else if (event.type === 'weather') {
             turn.weather=normalizeWeatherCard(event.weather);queueRender();
           } else if (event.type === 'status') {
-            statusLine.textContent = event.status === 'searching' ? 'Searching the web…' : 'Vaisha is replying…';
-          } else if (event.type === 'error') throw new Error(event.error || 'Vaisha’s reply was interrupted.');
+            statusLine.textContent = event.status === 'searching' ? 'Searching the web…' : 'Nexa is replying…';
+          } else if (event.type === 'error') throw new Error(event.error || 'Nexa’s reply was interrupted.');
           else if (event.type === 'done') { finished = true; turn.truncated = !!event.truncated; }
         }
         if (finished || chunk.done) break;
       }
-      if (!finished || !turn.assistant) throw new Error('Vaisha’s reply was interrupted. Send your question again.');
+      if (!finished || !turn.assistant) throw new Error('Nexa’s reply was interrupted. Send your question again.');
       turn.state = 'complete';
       statusLine.textContent = 'Ready';
     } catch (error) {
       if (requestGeneration !== generation) return;
       turn.state = 'error';
       statusLine.textContent = 'Ready to try again';
-      errorBox.textContent = error.name === 'AbortError' ? 'Vaisha took too long. Send your question again.' : error.message;
+      errorBox.textContent = error.name === 'AbortError' ? 'Nexa took too long. Send your question again.' : error.message;
       errorBox.hidden = false;
     } finally {
       clearTimeout(timeout);
@@ -627,7 +627,7 @@
     if (panel._background) panel._background.inert = true;
     document.body.classList.add('vaisha-open');
     errorBox.hidden = true; setInfoOpen(false);
-    configured = false; statusLine.textContent = 'Connecting to Vaisha…'; render();
+    configured = false; statusLine.textContent = 'Connecting to Nexa…'; render();
     panel.querySelector('[data-action="close"]').focus({ preventScroll:true });
     statusController?.abort();
     const request = statusController = new AbortController();
@@ -646,11 +646,11 @@
       });
       const data = await response.json();
       if (!usable() || statusController !== request) return;
-      if (!response.ok) throw new Error(data.error || 'Sign in again to use Vaisha.');
+      if (!response.ok) throw new Error(data.error || 'Sign in again to use Nexa.');
       configured = data.configured === true;
-      statusLine.textContent = configured ? `Up to ${Number(data.dailyLimit) || 50} requests per 24 hours` : 'Vaisha is temporarily unavailable. Please try again later.';
+      statusLine.textContent = configured ? `Up to ${Number(data.dailyLimit) || 50} requests per 24 hours` : 'Nexa is temporarily unavailable. Please try again later.';
     } catch (error) {
-      if (usable() && statusController === request) statusLine.textContent = error.name === 'AbortError' ? 'Vaisha could not connect. Close and reopen to retry.' : 'Vaisha is unavailable. Check your connection or sign in again.';
+      if (usable() && statusController === request) statusLine.textContent = error.name === 'AbortError' ? 'Nexa could not connect. Close and reopen to retry.' : 'Nexa is unavailable. Check your connection or sign in again.';
     } finally { clearTimeout(timer); if (usable()) render(); }
   }
 

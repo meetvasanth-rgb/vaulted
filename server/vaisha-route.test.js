@@ -37,7 +37,7 @@ test('real API routes require a valid account and serve the isolated AI assets a
   const post=(route,data,headers={})=>fetch(base+route,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
   assert.equal((await post('/api/vaisha/status',{})).status,401);
   const registered=await post('/api/account/register',{
-    accountId:'c'.repeat(64),privateNumber:'2345678901',displayName:'Vaisha test',
+    accountId:'c'.repeat(64),privateNumber:'2345678901',displayName:'Nexa test',
     authSecret:'account-auth-c'.padEnd(48,'c'),recoverySecret:'account-recovery-c'.padEnd(48,'c'),
     passwordWrap:'p'.repeat(24),recoveryWrap:'r'.repeat(24),bundle:'b'.repeat(24),deviceId:'vaisha-route-test-device',
   });
@@ -66,6 +66,6 @@ test('real API routes require a valid account and serve the isolated AI assets a
   assert.equal(script.status,200);assert.match(script.headers.get('content-type'),/javascript/);
   assert.match(await script.text(),/window\.VaultlixVaisha =/);
   const privacy=await (await fetch(base+'/privacy')).text();
-  assert.match(privacy,/Vaisha is an optional AI assistant/);
+  assert.match(privacy,/Nexa is an optional AI assistant/);
   assert.match(privacy,/not an end-to-end encrypted conversation/);
 });

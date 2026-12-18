@@ -14,7 +14,7 @@ export function createVoiceController(Conversation){
     if(!navigator.mediaDevices?.getUserMedia)throw Error('Live voice is not supported on this device.');
     const s=current={onState,muted:false,abort:new AbortController()};
     const update=status=>{if(current===s)onState({active:true,muted:s.muted,status});};
-    update('Connecting to Vaisha · Voice by ElevenLabs');
+    update('Connecting to Nexa · Voice by ElevenLabs');
     s.guard=setInterval(()=>{if(current===s&&!canContinue())end('Voice ended');},500);
     s.connectTimer=setTimeout(()=>{if(current===s)end('Voice connection timed out. Please try again.');},45000);
     try{
@@ -24,7 +24,7 @@ export function createVoiceController(Conversation){
         dynamicVariables:{vaultlix_account:credentials.accountId,vaultlix_session:credentials.sessionToken},
         // The SDK owns tracks and releases them if connection setup fails.
         onConnect:()=>{if(current===s){clearTimeout(s.connectTimer);update('Connected · You can speak now');}},
-        onModeChange:mode=>update(s.muted?'Microphone muted':mode.mode==='speaking'?'Vaisha is speaking…':'Listening…'),
+        onModeChange:mode=>update(s.muted?'Microphone muted':mode.mode==='speaking'?'Nexa is speaking…':'Listening…'),
         onDisconnect:details=>{if(current===s)end(details?.closeReason||'Voice ended');},
         onError:()=>{if(current===s)end('Voice was interrupted. Please start again.');},
         signal:s.abort.signal,

@@ -4248,13 +4248,13 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
     <div class="vault-list-body" id="vault-list-body"></div>
   </main>
   <div class="vault-list-actions">
-    <!-- Vaisha is separate from chat search and never receives chat content automatically. -->
+    <!-- Nexa is separate from chat search and never receives chat content automatically. -->
     <button class="vault-list-action" type="button" onclick="openNewChat()" aria-label="New chat" data-tooltip="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="vault-list-action active" id="vault-nav-chats" type="button" onclick="setVaultListMode('chats')" aria-label="Show chats" title="Chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"/></svg><span class="vault-nav-badge" id="vault-nav-chats-badge" aria-hidden="true" hidden></span></button>
     <button class="vault-list-action" id="vault-nav-calls" type="button" onclick="setVaultListMode('calls')" aria-label="Show calls" title="Calls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.68 2.8a2 2 0 0 1-.45 2.11L8.07 9.9a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.32 1.84.55 2.8.68A2 2 0 0 1 22 16.92Z"/></svg><span class="vault-nav-badge" id="vault-nav-calls-badge" aria-hidden="true" hidden></span></button>
     <button class="vault-list-action" id="vault-nav-status" type="button" onclick="openStatusPage()" aria-label="Show status updates" title="Status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></button>
   </div>
-  <button class="vaisha-launch" id="vaisha-launch" type="button" onclick="openVaisha()" aria-label="Ask Vaisha AI, AI assistant" title="Ask Vaisha AI"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg><span>Ask Vaisha AI</span></button>
+  <button class="vaisha-launch" id="vaisha-launch" type="button" onclick="openVaisha()" aria-label="Ask Nexa AI, AI assistant" title="Ask Nexa AI"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg><span>Ask Nexa AI</span></button>
 </div>
 
 <!-- Dedicated status page — reached from the bottom action pill. The status
@@ -4402,7 +4402,7 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
 
     <div class="legal-section">
       <h3>How messages work</h3>
-      <p>Private messages between people are end-to-end encrypted using AES-256-GCM with keys generated in your browser. The server receives only encrypted ciphertext for those conversations and cannot read it. Optional Vaisha AI chat is separate and is described below.</p>
+      <p>Private messages between people are end-to-end encrypted using AES-256-GCM with keys generated in your browser. The server receives only encrypted ciphertext for those conversations and cannot read it. Optional Nexa AI chat is separate and is described below.</p>
       <p>Private groups use a separate random group key. That key is encrypted individually through each member's existing private conversation. Vaultlix stores the group membership needed for delivery, encrypted group names, encrypted key wrappers, and encrypted messages, but cannot read the group name or messages. Removing a member rotates the group key before new messages can be sent.</p>
       <p>Encrypted conversation ciphertext, participant access data, chosen display names, notification routing details and access tokens are written to restricted persistent storage. Encrypted image and file payloads are kept in private object storage; the conversation database retains only opaque storage references and delivery metadata. This lets conversations survive service failures and planned deployments. Infrastructure backups may retain an encrypted copy until the backup expires or is deleted; Vaultlix still cannot decrypt message or attachment ciphertext. Account records—including opaque encrypted account bundles and authentication verifiers—persist so a user can restore access after reinstalling.</p>
     </div>
@@ -4433,8 +4433,8 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
       <p>Vaultlix is hosted on Railway (railway.app). Railway may collect standard infrastructure logs including IP addresses. Please review Railway's privacy policy for details. We use Google Fonts for typography — fonts are loaded from Google's servers. Voice and video calls use Cloudflare's TURN service, which relays DTLS-SRTP-encrypted media packets and processes the connection metadata required to operate the relay but cannot decrypt call audio or video. Push notifications are delivered through Apple's and Google's respective push notification services, which process notification text and delivery metadata. Small message envelopes may also be carried as end-to-end encrypted ciphertext so the device can prepare them before the app opens. These providers do not receive the decryption keys and cannot read those encrypted messages.</p>
       <p>If you open the GIF picker, your device sends searches, language/region settings, and ordinary network information such as your IP address directly to KLIPY. When a GIF is displayed, the recipient's device loads it directly from KLIPY. The selected GIF reference is included inside the end-to-end encrypted Vaultlix message, but the GIF file itself is delivered by KLIPY and is not end-to-end encrypted by Vaultlix. Vaultlix does not send your private number to KLIPY or proxy, cache, or re-host KLIPY media.</p>
       <p>If you expressly use Portrait Studio, the photo you select is sent to OpenAI or Google Gemini to create the requested image. Vaultlix does not keep the selected source photo after that request. Processing providers may retain inputs and outputs under their own data policies. The created image remains on your device unless you choose to use it as your Vaultlix profile image.</p>
-      <p>Vaisha is an optional AI assistant powered by OpenAI, supporting text, deliberately selected images and PDFs, and live voice. Only the text you type, any image or PDF you deliberately attach and send, and a bounded recent portion of that AI conversation are sent through Vaultlix's server to OpenAI. Vaisha may use OpenAI’s web-search tool for current information; search queries are processed by OpenAI and its search providers. Cited links open external websites. Attached files are sent inline for that request, without a persistent provider file upload or Vaultlix storage. Local chat history retains only the file name and AI analysis, not the original file. File-analysis requests do not enable web search. Invite-only live voice uses ElevenLabs with Claude for replies. Microphone audio streams through Vaultlix’s temporary relay to ElevenLabs; spoken conversation text is processed by Claude using the dedicated API connection. Vaultlix does not record audio or save a voice transcript. The voice agent has audio recording disabled and scheduled deletion enabled; provider processing policies still apply. Closing Vaisha, backgrounding, App Lock or ending the session stops the microphone. The message-box microphone can record a draft up to 60 seconds; only tapping its arrow sends the audio to OpenAI for transcription. The recording arrow transcribes the audio and automatically submits the resulting question. Cancelling an unsent recording discards it without upload. Audio drafts and recordings are not retained in AI history. Voice sessions are limited to five minutes and do not automatically receive text history or attachments. Vaisha cannot automatically access your private messages, contacts, hidden chats, files or calls. AI requests are authenticated to your Vaultlix account for access and usage limits; your account identifier, private number and session token are not forwarded to OpenAI, ElevenLabs or Claude.</p>
-      <p>Vaisha is not an end-to-end encrypted conversation between people. Vaultlix processes the submitted AI text temporarily to relay the request and reply, but does not save the transcript in its account, message or object stores. The most recent 30 AI exchanges are retained encrypted on this device using your account key. They are not included in account sync or uploaded as a history archive. App Lock hides and clears the in-memory view; unlock restores the local history. New chat, sign-out, account replacement and Emergency Exit clear the local AI history. Operational rate-limit counters and ordinary infrastructure logs may remain. Requests use OpenAI's response-storage setting <code>store: false</code>; this is not a promise of zero provider retention. OpenAI's own data policies apply, and clearing Vaisha does not remove any records retained by OpenAI. See <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI's privacy policy</a>.</p>
+      <p>Nexa is an optional AI assistant powered by OpenAI, supporting text, deliberately selected images and PDFs, and live voice. Only the text you type, any image or PDF you deliberately attach and send, and a bounded recent portion of that AI conversation are sent through Vaultlix's server to OpenAI. Nexa may use OpenAI’s web-search tool for current information; search queries are processed by OpenAI and its search providers. Cited links open external websites. Attached files are sent inline for that request, without a persistent provider file upload or Vaultlix storage. Local chat history retains only the file name and AI analysis, not the original file. File-analysis requests do not enable web search. Invite-only live voice uses ElevenLabs with Claude for replies. Microphone audio streams through Vaultlix’s temporary relay to ElevenLabs; spoken conversation text is processed by Claude using the dedicated API connection. Vaultlix does not record audio or save a voice transcript. The voice agent has audio recording disabled and scheduled deletion enabled; provider processing policies still apply. Closing Nexa, backgrounding, App Lock or ending the session stops the microphone. The message-box microphone can record a draft up to 60 seconds; only tapping its arrow sends the audio to OpenAI for transcription. The recording arrow transcribes the audio and automatically submits the resulting question. Cancelling an unsent recording discards it without upload. Audio drafts and recordings are not retained in AI history. Voice sessions are limited to five minutes and do not automatically receive text history or attachments. Nexa cannot automatically access your private messages, contacts, hidden chats, files or calls. AI requests are authenticated to your Vaultlix account for access and usage limits; your account identifier, private number and session token are not forwarded to OpenAI, ElevenLabs or Claude.</p>
+      <p>Nexa is not an end-to-end encrypted conversation between people. Vaultlix processes the submitted AI text temporarily to relay the request and reply, but does not save the transcript in its account, message or object stores. The most recent 30 AI exchanges are retained encrypted on this device using your account key. They are not included in account sync or uploaded as a history archive. App Lock hides and clears the in-memory view; unlock restores the local history. New chat, sign-out, account replacement and Emergency Exit clear the local AI history. Operational rate-limit counters and ordinary infrastructure logs may remain. Requests use OpenAI's response-storage setting <code>store: false</code>; this is not a promise of zero provider retention. OpenAI's own data policies apply, and clearing Nexa does not remove any records retained by OpenAI. See <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI's privacy policy</a>.</p>
     </div>
 
     <div class="legal-section">
@@ -4455,7 +4455,7 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
 
     <div class="legal-section">
       <h3>Legal requests and abuse reports</h3>
-      <p>If we receive a valid legal request under applicable Indian law, we will review it and respond as required. What we can provide is limited to records that exist at that time, including encrypted conversation content, identity profile data and infrastructure logs. We cannot decrypt end-to-end encrypted conversations between people. Optional Vaisha processing is separate, as described above.</p>
+      <p>If we receive a valid legal request under applicable Indian law, we will review it and respond as required. What we can provide is limited to records that exist at that time, including encrypted conversation content, identity profile data and infrastructure logs. We cannot decrypt end-to-end encrypted conversations between people. Optional Nexa processing is separate, as described above.</p>
       <p>You can use <strong>Report and block</strong> in Conversation Safety, or contact <strong>legal@vaultlix.com</strong>. Report contents, access controls, retention and response commitments are described in Content safety and reports above.</p>
     </div>
 
@@ -4504,9 +4504,9 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
     </div>
 
     <div class="legal-section">
-      <h3>Vaisha AI assistant</h3>
-      <p>Vaisha is optional. Its information panel explains that sending a message shares that text with OpenAI; there is no separate first-use agreement step. It is separate from private encrypted messaging. Only text deliberately entered in Vaisha, files explicitly attached and sent, recent AI conversation context, and microphone audio during a user-started live voice session are processed; no private conversations or contacts are attached automatically. Vaultlix keeps recent text history encrypted on this device, without original attachments or voice recordings. Text, file analysis and short voice-message transcription use OpenAI. Invite-only live voice uses ElevenLabs and Claude; each provider’s processing and retention policies apply. You can stop using Vaisha at any time without affecting messaging.</p>
-      <p>AI replies can be inaccurate or incomplete. Check important information and do not rely on Vaisha as a substitute for qualified medical, legal, financial or emergency assistance. Usage limits apply and availability may vary.</p>
+      <h3>Nexa AI assistant</h3>
+      <p>Nexa is optional. Its information panel explains that sending a message shares that text with OpenAI; there is no separate first-use agreement step. It is separate from private encrypted messaging. Only text deliberately entered in Nexa, files explicitly attached and sent, recent AI conversation context, and microphone audio during a user-started live voice session are processed; no private conversations or contacts are attached automatically. Vaultlix keeps recent text history encrypted on this device, without original attachments or voice recordings. Text, file analysis and short voice-message transcription use OpenAI. Invite-only live voice uses ElevenLabs and Claude; each provider’s processing and retention policies apply. You can stop using Nexa at any time without affecting messaging.</p>
+      <p>AI replies can be inaccurate or incomplete. Check important information and do not rely on Nexa as a substitute for qualified medical, legal, financial or emergency assistance. Usage limits apply and availability may vary.</p>
     </div>
 
     <div class="legal-section">
@@ -12015,11 +12015,11 @@ function vaishaHistoryBridge(account) {
 let vaishaModulePromise = null;
 async function openVaisha() {
   if (quickLockActive) return;
-  if (!loadAccountState()) { toast('Sign in to use Vaisha.'); return; }
+  if (!loadAccountState()) { toast('Sign in to use Nexa.'); return; }
   try {
     if (!vaishaModulePromise) vaishaModulePromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/vaisha.js?v=24';
+      script.src = '/vaisha.js?v=25';
       script.onload = resolve;
       script.onerror = () => { script.remove(); vaishaModulePromise = null; reject(new Error('load')); };
       document.head.appendChild(script);
@@ -12027,7 +12027,7 @@ async function openVaisha() {
     await vaishaModulePromise;
     if (quickLockActive || !loadAccountState()) return;
     window.VaultlixVaisha.open({ getAccount:loadAccountState, isLocked:() => quickLockActive, ...vaishaHistoryBridge(loadAccountState()), hasActiveCall:() => [...rooms.values()].some(room => room.callState && room.callState !== 'idle') });
-  } catch (error) { toast('Vaisha could not open. Check your connection and try again.'); }
+  } catch (error) { toast('Nexa could not open. Check your connection and try again.'); }
 }
 
 async function api(path, data = null, options = {}) {
@@ -12225,7 +12225,7 @@ function isTransientRegistrationResponse(result) {
 
 // ── SCREEN MANAGEMENT ───────────────────────────────────────────────────
 function showScreen(id) {
-  // Startup restoration can refresh the inbox after the user has opened Vaisha.
+  // Startup restoration can refresh the inbox after the user has opened Nexa.
   // Only actual navigation away from its underlying screen should dismiss it.
   if (document.getElementById('vaisha-panel')?.hidden === false
       && document.querySelector('.screen.active')?.id !== id) window.VaultlixVaisha?.close();
@@ -22639,9 +22639,9 @@ async function openVaultlixUpdate(id, urlsRefreshed=false) {
 // in-memory room log and is never added to localStorage by this feature.
 function vaishaInboxRowHtml(query = '') {
   if (query && !'vaisha ai assistant openai'.includes(query.trim().toLowerCase())) return '';
-  return `<button type="button" class="vault-list-row vaisha-inbox-row" onclick="openVaisha()" aria-label="Chat with Vaisha AI">
+  return `<button type="button" class="vault-list-row vaisha-inbox-row" onclick="openVaisha()" aria-label="Chat with Nexa AI">
     <span class="vault-list-avatar vaisha-inbox-avatar"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg></span>
-    <span class="vault-list-row-name">Vaisha AI</span>
+    <span class="vault-list-row-name">Nexa AI</span>
     <span class="vault-list-row-preview">AI assistant · Ask, search and create ideas</span>
     <span class="vault-list-row-meta"><span class="vaisha-inbox-label">AI</span></span>
   </button>`;

@@ -67,7 +67,7 @@ function sqlFixture(results){
 }
 test('new code has 80-bit random payload; storage receives a hash, never the displayed code',async()=>{
   const h=sqlFixture([]),a=await h.store.create(),b=await h.store.create();assert.notEqual(a.code,b.code);
-  assert.match(a.code,/^VAISHA-(?:[A-HJ-NP-Z2-9]{4}-){3}[A-HJ-NP-Z2-9]{4}$/);
+  assert.match(a.code,/^NEXA-(?:[A-HJ-NP-Z2-9]{4}-){3}[A-HJ-NP-Z2-9]{4}$/);
   assert.equal(h.queries[0].args[1],codeHash(a.code));assert.ok(!JSON.stringify(h.queries).includes(a.code));
   assert.equal(a.expiresAt-a.createdAt,7*86400000);
 });
@@ -104,4 +104,9 @@ test('admin list returns status and Vaultlix number, without invitation hashes o
   const h=sqlFixture([{rows:[{id:'i',created_at:'1',expires_at:'2',redeemed_at:'1',active_account_id:accountId,private_number:'582047',code_hash:'hidden'}]}]);
   assert.deepEqual(await h.store.list(),[{id:'i',createdAt:1,expiresAt:2,privateNumber:'582047',status:'enabled'}]);
   assert.match(VOICE_ACCESS_SCHEMA,/code_hash char\(64\) NOT NULL UNIQUE/);
+});
+
+
+test('Nexa branding preserves previously issued Vaisha invitation codes',()=>{
+ assert.equal(codeHash('NEXA-ABCD-EFGH-JKLM-NPQR'),codeHash(validCode));
 });

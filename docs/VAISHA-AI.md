@@ -1,6 +1,6 @@
-# Vaisha AI chat
+# Nexa AI chat
 
-Vaisha uses OpenAI for text, image/PDF analysis and short voice-message transcription. Invite-only live voice uses ElevenLabs (Meera) with a dedicated Claude API connection. Its floating button appears
+Nexa uses OpenAI for text, image/PDF analysis and short voice-message transcription. Invite-only live voice uses ElevenLabs (Meera) with a dedicated Claude API connection. Its floating button appears
 above the right side of the inbox navigation. The chat UI and stylesheet load
 only when opened, keeping them out of the app's startup path.
 
@@ -17,14 +17,14 @@ only when opened, keeping them out of the app's startup path.
 ## Privacy and limits
 
 `POST /api/vaisha/status` and `POST /api/vaisha/chat` require a valid Vaultlix
-account session. Opening Vaisha immediately shows the composer. The information
+account session. Opening Nexa immediately shows the composer. The information
 panel, opened using the header’s info button, explains that messages go to OpenAI.
 No separate agreement step or stored consent flag is used. Opening the panel
 does not call OpenAI; only sending a message does. The latest 30 exchanges are retained in a device-local, account-scoped AES-GCM encrypted history. They are excluded from account bundles and server sync. Unsent drafts are not retained.
 
 Web search may send derived search queries to OpenAI’s search providers. Opening a source link visits an external website. No device location is attached automatically.
 
-Closing Vaisha retains its latest 30 exchanges. Reload and unlocking restore the encrypted device-local copy. App Lock clears the rendered/in-memory conversation but preserves that encrypted copy. New chat, session replacement, sign-out and Emergency Exit clear both copies. Pending writes are invalidated on deletion to prevent old snapshots returning. Closing or
+Closing Nexa retains its latest 30 exchanges. Reload and unlocking restore the encrypted device-local copy. App Lock clears the rendered/in-memory conversation but preserves that encrypted copy. New chat, session replacement, sign-out and Emergency Exit clear both copies. Pending writes are invalidated on deletion to prevent old snapshots returning. Closing or
 backgrounding the view stops any active generation. OpenAI may retain data
 under its own policies; clearing the local chat does not delete provider data.
 
@@ -70,12 +70,10 @@ One JPEG, PNG, WebP image or PDF up to 5 MB may be selected, previewed and remov
 
 ## Live voice
 
-`POST /api/vaisha/voice/start` requires an account session, a browser SDP audio offer and a random handle. The server exchanges the offer through `/v1/realtime/calls` using the existing OpenAI key. The key never reaches the browser. Default model is `gpt-realtime-mini`, overridable with `OPENAI_VAISHA_VOICE_MODEL`; voice is `marin`. The browser streams microphone audio and receives speech through WebRTC. No text history, attachments or contacts are sent, and no audio/transcript is saved by Vaultlix. Voice has no search tools; use text chat for web research.
-
-Controls include start, mute/unmute, resume playback and end. Closing Vaisha, App Lock, navigation, an app background transition, an active messenger call or page exit tears down media tracks. Client and server cap sessions at five minutes; the server sends authenticated hangup requests on expiry/cancellation. Limits are two starts/account/minute, ten/account/day, twenty/IP/hour, one session/account and four sessions/process. Provider records and active-call handles exist in process memory only. Multiple server replicas would require shared call routing before scaling this feature. A server restart loses its hangup timer; the browser still closes its peer connection at its own deadline.
-
-Microphone permission and physical-device audio routing must be tested on iOS and Android. Model access/billing must support Realtime. Automated tests use mocked provider/media objects and do not verify live microphone audio or spend OpenAI credits.
-
+Nexa live voice now uses invite-only Meera + Claude through ElevenLabs; see the configuration
+and verification section below. The former OpenAI Realtime voice transport has been removed.
+The legacy `/api/vaisha/voice/start` route requests a client refresh and cannot bypass invitations.
+Voice has no browsing tools; text chat remains the route for current web research.
 
 ## Voice-input composer
 
@@ -104,8 +102,10 @@ Server settings:
 - `ANTHROPIC_API_KEY`: newly created **Vaultlix Vaisha voice replies** key. A dedicated
   ElevenLabs workspace secret supplies it to the agent's Claude connection. Rotating the key
   requires updating that secret too. The current Claude key expires 17 January 2027.
-- Agent LLM: custom Chat Completions connection to `https://api.anthropic.com/v1/chat/completions`,
-  model `claude-sonnet-5-5`, backup model disabled. Only ordinary text conversation is used;
+- Agent LLM: custom Chat Completions connection with base URL `https://api.anthropic.com/v1/`,
+  model `claude-sonnet-5-5`, temperature `1`, backup model disabled. ElevenLabs appends
+  `/chat/completions` itself; supplying the complete endpoint causes a 404 after the greeting.
+  Claude rejects the default temperature `0`. These settings are checked before opening voice. Only ordinary text conversation is used;
   this compatibility endpoint does not provide the full native Claude API feature set.
 - Meera South Indian English: `zfNugfm9luNuqDJU8W7P`.
 - Expressive TTS: `eleven_v3_conversational`; ASR: `scribe_realtime`.
@@ -114,13 +114,13 @@ Server settings:
 - Audio recording disabled, retention set to `0` (scheduled deletion, not a promise of instant
   erasure or zero retention). No Vaultlix recording or transcript persistence.
 
-Admin dashboard → **Vaisha voice invitations** creates one-use codes. Default unused-code expiry:
+Admin dashboard → **Nexa voice invitations** creates one-use codes. Default unused-code expiry:
 seven days. Optionally bind a code to a Vaultlix number; otherwise whoever redeems it first receives
 access. Raw codes appear only at creation. Only SHA-256 hashes and grant metadata are stored in
 PostgreSQL, separate from messaging. Redemption is transactional and safe against concurrent claims.
 Access lasts until revoked, including across devices signed into the same account.
 
-User flow: open Vaisha → tap live voice → enter invitation code once → tap live voice to begin.
+User flow: open Nexa → tap live voice → enter invitation code once → tap live voice to begin.
 Text chat and short voice-message transcription remain available without a voice invitation.
 Codes are never persisted on the client. Close, background and lock clear pending code entry.
 Admin revocation terminates a live server relay within 15 seconds and blocks future starts.
@@ -142,3 +142,11 @@ The new API keys, a small Claude response and a private Meera audio stream were 
 Physical iOS/Android microphone, interruption and audio-routing checks remain necessary after rollout.
 This is a web/server change and uses existing microphone support; it does not intentionally require
 new native permissions or a mobile build.
+
+December 2026 voice-turn regression: verification must send a synthetic spoken user question
+and receive both generated reply text and response audio. Hearing only the configured first
+message tests TTS, not the LLM connection.
+
+The displayed assistant name is now **Nexa AI**. Legacy module names, API routes and encrypted
+history keys intentionally remain unchanged. New codes use NEXA; previously issued VAISHA codes
+retain their original hashes and remain redeemable. Account voice grants survive the rename.
