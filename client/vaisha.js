@@ -46,7 +46,7 @@
       <a href="https://elevenlabs.io/privacy-policy" target="_blank" rel="noopener noreferrer">ElevenLabs privacy policy</a>
     </div>
     <div class="vaisha-status" role="status"></div>
-    <div class="vaisha-voice-picker"><label for="vaisha-voice-select">Live voice</label><select id="vaisha-voice-select" aria-label="Choose live voice"><option value="meera">Meera (female)</option><option value="nilan">Nilan (male)</option></select></div>
+    <div class="vaisha-voice-picker"><label for="vaisha-voice-select">Live voice</label><select id="vaisha-voice-select" aria-label="Choose live voice"><option value="meera">Mira (female)</option><option value="nilan">Nilan (male)</option></select></div>
     <form class="vaisha-voice-invite" hidden aria-label="Enable live voice">
       <strong>Live voice is invite-only</strong>
       <p>Enter the one-time code shared with you to enable voice for this Vaultlix account.</p>

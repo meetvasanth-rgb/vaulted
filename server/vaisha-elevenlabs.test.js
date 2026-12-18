@@ -72,3 +72,10 @@ test('Nilan maps to its configured voice and unknown voice choices never reach t
  }
  const missing=await harness(t);const c=await missing.connect({vaultlix_voice:'nilan'});await once(c.ws,'close');assert.equal(missing.calls.length,0);
 });
+
+test('Mira replaces the female voice for both existing clients and the legacy meera selector',async t=>{
+ for(const choice of [{},{vaultlix_voice:'meera'}]){
+ const h=await harness(t,{miraVoiceId:'approved-mira-voice'});const {ws}=await h.connect(choice);await tick();
+ assert.equal(h.providers[0].sent[0].conversation_config_override.tts.voice_id,'approved-mira-voice');ws.close();
+ }
+});

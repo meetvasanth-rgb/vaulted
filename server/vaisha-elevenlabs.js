@@ -3,10 +3,10 @@ const {WebSocket,WebSocketServer}=require('ws');
 const BASE='https://api.elevenlabs.io/v1/convai';
 const MAX_BUFFER=512*1024;
 const PUBLIC_EVENTS=new Set(['conversation_initiation_metadata','audio','interruption','agent_response','agent_response_correction','user_transcript','agent_response_complete']);
-function createElevenLabsVoice({apiKey,agentId,nilanVoiceId,nilanAgentId,authenticate,authorize,rateLimited,fetchImpl=fetch,WebSocketImpl=WebSocket,maxDurationMs=300000,accessCheckIntervalMs=15000,authTimeoutMs=5000,maxConcurrent=4,getClientIp=req=>req.socket.remoteAddress||'unknown'}){
+function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P',nilanVoiceId,nilanAgentId,authenticate,authorize,rateLimited,fetchImpl=fetch,WebSocketImpl=WebSocket,maxDurationMs=300000,accessCheckIntervalMs=15000,authTimeoutMs=5000,maxConcurrent=4,getClientIp=req=>req.socket.remoteAddress||'unknown'}){
   const wss=new WebSocketServer({noServer:true,maxPayload:64*1024,perMessageDeflate:false});
   const active=new Set();
-  const voices=Object.freeze({meera:'zfNugfm9luNuqDJU8W7P',nilan:nilanVoiceId});
+  const voices=Object.freeze({meera:miraVoiceId,nilan:nilanVoiceId});
   const configured=()=>!!apiKey&&/^[A-Za-z0-9_-]{1,100}$/.test(agentId||'');
   function upgrade(req,socket,head){
     // Browsers must originate from the same app. No bearer tokens in URLs.
