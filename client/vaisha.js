@@ -24,7 +24,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=17';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=18';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -33,7 +33,7 @@
     panel.innerHTML = `<header class="vaisha-head">
       <button type="button" data-action="close" aria-label="Back to chats">‹</button>
       <span class="vaisha-avatar" aria-hidden="true"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg></span>
-      <div class="vaisha-heading"><h1>Nexa AI</h1><span>Text by OpenAI · Voice by Sarvam, ElevenLabs & Claude</span></div>
+      <div class="vaisha-heading"><h1>Nexa AI</h1></div>
       <button type="button" data-action="info" aria-label="About Nexa" aria-expanded="false">ⓘ</button>
       <button type="button" data-action="new" class="vaisha-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14v6Z"/></svg><span>New chat</span></button>
       <button type="button" data-action="voice" class="vaisha-live-trigger" aria-label="Start live voice with Nexa" title="Live voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6M8 5v14M12 3v18M16 7v10M20 9v6"/></svg></button>
@@ -58,7 +58,7 @@
     </form>
     <div class="vaisha-messages" aria-label="AI conversation" tabindex="0"></div>
     <div class="vaisha-attachment-preview" hidden></div>
-    <div class="vaisha-voice-bar" hidden><span class="vaisha-voice-status" role="status"></span><button type="button" data-action="voice-resume">Resume audio</button><button type="button" data-action="voice-mute" aria-pressed="false">Mute</button><button type="button" data-action="voice-end">End</button></div>
+    <div class="vaisha-voice-bar" hidden><span class="vaisha-voice-status" role="status"></span><button type="button" data-action="voice-resume" aria-label="Resume audio" title="Resume audio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 10 7-10 7Z" fill="currentColor" stroke="none"/></svg></button><button type="button" data-action="voice-mute" aria-label="Mute microphone" title="Mute microphone" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/><path class="vaisha-mute-slash" d="m3 3 18 18"/></svg></button><button type="button" data-action="voice-end" aria-label="End voice conversation" title="End voice conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3c5-5 13-5 18 0v3a1 1 0 0 1-1 1h-4v-4M8 12v4H4a1 1 0 0 1-1-1Z"/></svg></button></div>
 
     <div class="vaisha-error" role="alert" hidden></div>
     <form class="vaisha-composer"><input type="file" id="vaisha-file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden>
@@ -278,7 +278,7 @@
         voiceActive=state.active;
         const bar=panel.querySelector('.vaisha-voice-bar');bar.hidden=!state.active;
         panel.querySelector('.vaisha-voice-status').textContent=state.status;
-        const mute=panel.querySelector('[data-action="voice-mute"]');mute.textContent=state.muted?'Unmute':'Mute';mute.setAttribute('aria-pressed',String(!!state.muted));
+        const mute=panel.querySelector('[data-action="voice-mute"]');mute.classList.toggle('is-muted',!!state.muted);mute.setAttribute('aria-label',state.muted?'Unmute microphone':'Mute microphone');mute.setAttribute('title',state.muted?'Unmute microphone':'Mute microphone');mute.setAttribute('aria-pressed',String(!!state.muted));
         if(!state.active&&usable())statusLine.textContent=state.status;
         updateControls();
       }});
