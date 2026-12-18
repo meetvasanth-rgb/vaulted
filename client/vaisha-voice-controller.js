@@ -4,7 +4,7 @@ export function createVoiceController(Conversation){
   let current=null;
   function end(reason='Voice ended'){
     const s=current;if(!s)return;current=null;
-    clearTimeout(s.timer);clearTimeout(s.connectTimer);clearInterval(s.guard);
+    clearTimeout(s.connectTimer);clearInterval(s.guard);
     // The pinned SDK build closes pending handshakes and releases late mic tracks on abort.
     s.abort.abort();Promise.resolve(s.conversation?.endSession()).catch(()=>{});
     s.onState({active:false,status:reason});
@@ -31,7 +31,6 @@ export function createVoiceController(Conversation){
       });
       if(current!==s||!canContinue()){await conversation.endSession();if(current===s)end();return;}
       s.conversation=conversation;
-      s.timer=setTimeout(()=>{if(current===s)end('Five-minute voice session ended');},300000);
     }catch(error){if(current===s)end(error.name==='NotAllowedError'?'Microphone permission was not granted.':error.name==='NotFoundError'?'No microphone was found.':error.closeReason||'Voice could not connect. Please try again.');}
   }
   function mute(){const s=current;if(!s?.conversation)return;s.muted=!s.muted;s.conversation.setMicMuted(s.muted);s.onState({active:true,muted:s.muted,status:s.muted?'Microphone muted':'Listening…'});}

@@ -42,9 +42,11 @@ test('revocation terminates live audio on the server, independently of the brows
  let allowed=true;const h=await harness(t,{authorize:async()=>allowed,accessCheckIntervalMs:5});const {ws}=await h.connect();await tick();assert.equal(h.providers.length,1);
  allowed=false;const [,reason]=await once(ws,'close');assert.match(reason.toString(),/revoked/);assert.equal(h.providers[0].ended,true);
 });
-test('server session expiry and quota checks protect voice cost even with a modified client',async t=>{
- const limited=await harness(t,{rateLimited:async()=>true});const a=await limited.connect();await once(a.ws,'close');assert.equal(limited.calls.length,0);
- const h=await harness(t,{maxDurationMs:50});const {ws}=await h.connect();const [,reason]=await once(ws,'close');assert.match(reason.toString(),/session ended/);assert.equal(h.providers[0].ended,true);
+test('removed account usage quotas do not block starts; IP connection safeguards remain',async t=>{
+ const keys=[];const h=await harness(t,{rateLimited:async key=>{keys.push(key);return !key.startsWith('vaisha-voice-ip:');}});
+ for(let i=0;i<12;i++){const {ws}=await h.connect();await tick();assert.equal(ws.readyState,WebSocket.OPEN);ws.close();await once(ws,'close');await tick();}
+ assert.equal(h.providers.length,12);assert.equal(keys.length,12);assert.ok(keys.every(key=>key.startsWith('vaisha-voice-ip:')));
+ const limited=await harness(t,{rateLimited:async()=>true});const {ws}=await limited.connect();await once(ws,'close');assert.equal(limited.providers.length,0);
 });
 test('the relay rejects attempts to inject prompts or tools after the audio connection starts',async t=>{
  const h=await harness(t),{ws}=await h.connect();await tick();ws.send(JSON.stringify({type:'conversation_initiation_client_data',conversation_config_override:{agent:{prompt:'override'}}}));await once(ws,'close');assert.equal(h.providers[0].sent.length,1);

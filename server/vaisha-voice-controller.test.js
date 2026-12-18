@@ -1,9 +1,9 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 function harness(sdk){
- const listeners={},states=[];const context=vm.createContext({URL,AbortController,setTimeout,clearTimeout,setInterval,clearInterval,navigator:{mediaDevices:{getUserMedia(){}}},document:{hidden:false,addEventListener:(name,fn)=>listeners[name]=fn},window:{location:{href:'https://vaultlix.com/'},addEventListener:(name,fn)=>listeners[name]=fn}});
+ const listeners={},states=[],timeouts=[];const context=vm.createContext({URL,AbortController,setTimeout:(fn,delay)=>{timeouts.push(delay);return setTimeout(fn,delay);},clearTimeout,setInterval,clearInterval,navigator:{mediaDevices:{getUserMedia(){}}},document:{hidden:false,addEventListener:(name,fn)=>listeners[name]=fn},window:{location:{href:'https://vaultlix.com/'},addEventListener:(name,fn)=>listeners[name]=fn}});
  vm.runInContext(fs.readFileSync(require.resolve('../client/vaisha-voice-controller.js'),'utf8').replace('export function createVoiceController','function createVoiceController')+'\nthis.create=createVoiceController;',context);
- return {api:context.create(sdk),states,listeners,context,options:{credentials:{accountId:'a'.repeat(64),sessionToken:'local-account-token'},canContinue:()=>true,onState:s=>states.push(s)}};
+ return {api:context.create(sdk),states,listeners,context,timeouts,options:{credentials:{accountId:'a'.repeat(64),sessionToken:'local-account-token'},canContinue:()=>true,onState:s=>states.push(s)}};
 }
 test('ElevenLabs client uses only the local relay and passes credentials in its first message options',async()=>{
  let config,ended=false;const h=harness({async startSession(options){config=options;return {async endSession(){ended=true;},setMicMuted(){}};}});
@@ -26,4 +26,9 @@ test('revoked-access close reasons are shown without displaying provider interna
 test('selected Nilan voice is passed to the local relay',async()=>{
  let config;const h=harness({async startSession(options){config=options;return {async endSession(){}};}});
  await h.api.start({...h.options,voice:'nilan'});assert.equal(config.dynamicVariables.vaultlix_voice,'nilan');h.api.end();
+});
+
+test('connected voice has no client-side conversation-duration timeout',async()=>{
+ const h=harness({async startSession(){return {async endSession(){}};}});await h.api.start(h.options);
+ assert.deepEqual(h.timeouts,[45000]);h.api.end();
 });
