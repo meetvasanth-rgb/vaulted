@@ -32,3 +32,8 @@ test('connected voice has no client-side conversation-duration timeout',async()=
  const h=harness({async startSession(){return {async endSession(){}};}});await h.api.start(h.options);
  assert.deepEqual(h.timeouts,[45000]);h.api.end();
 });
+
+test('remembered context stays in the authenticated first packet and transcript callbacks stop after closing',async()=>{
+ let config;const seen=[];const h=harness({async startSession(value){config=value;return {async endSession(){}};}});const memory=JSON.stringify({sessions:[{summary:'prefers Tamil',turns:[]}]});
+ await h.api.start({...h.options,memory,onTranscript:m=>seen.push(m)});assert.equal(config.dynamicVariables.vaultlix_memory,memory);assert.ok(!config.signedUrl.includes('Tamil'));config.onMessage({role:'user',message:'hello'});assert.equal(seen.length,1);h.api.end();config.onMessage({role:'agent',message:'late'});assert.equal(seen.length,1);
+});

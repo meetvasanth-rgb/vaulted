@@ -1,5 +1,6 @@
 'use strict';
 const {WebSocket,WebSocketServer}=require('ws');
+const {memoryContext}=require('./vaisha-voice-memory');
 const VOICE_SETTINGS=require('./vaisha-voice-settings.json');
 const BASE='https://api.elevenlabs.io/v1/convai';
 const MAX_BUFFER=512*1024;
@@ -51,6 +52,7 @@ function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P
           if(ended)return;
           const choice=auth?.vaultlix_voice??'meera';
           if(typeof choice!=='string'||!Object.hasOwn(voices,choice)||!voices[choice])return stop('Choose an available Nexa voice.');
+          let remembered;try{remembered=memoryContext(auth?.vaultlix_memory);}catch(_){return stop('Voice memory could not be read. Clear voice memory and try again.');}
           const voiceId=voices[choice];
           const selectedAgentId=choice==='nilan'?nilanAgentId:agentId;
           if(!/^[A-Za-z0-9_-]{1,100}$/.test(selectedAgentId||''))return stop('This Nexa voice is temporarily unavailable.');
@@ -84,7 +86,7 @@ function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P
           upstream.on('open',()=>{
             if(ended)return upstream.terminate();
             // Only the server-selected voice override is sent; client overrides and credentials stay local.
-            upstream.send(JSON.stringify({type:'conversation_initiation_client_data',conversation_config_override:{tts:{voice_id:voiceId}}}));
+            upstream.send(JSON.stringify({type:'conversation_initiation_client_data',dynamic_variables:{nexa_memory_context:remembered},conversation_config_override:{tts:{voice_id:voiceId}}}));
           });
           upstream.on('message',data=>{
             if(ended)return;

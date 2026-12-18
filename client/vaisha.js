@@ -6,6 +6,7 @@
   let bridge, owner = null, turns = [], controller = null, configured = false;
   let pendingAttachment = null, attachmentVersion = 0, readingAttachment = false, voiceActive = false, voiceModulePromise = null, dictationActive = false, dictationPhase = null, dictationModulePromise = null;
   let historyLoaded = false;
+  let voiceMemory=null,memoryScriptPromise=null;
   let voiceAccessController = null, voiceStartPending = false, voiceFlow = 0;
   let generation = 0, statusController = null, paintQueued = false;
   const identity = () => bridge?.getAccount?.();
@@ -24,7 +25,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=18';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=19';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -40,13 +41,14 @@
     </header>
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
       <p>Nexa can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
-      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Mira and Nilan live voice use ElevenLabs expressive speech with Claude for replies, supporting Tamil and English. Microphone audio and the spoken conversation are processed by ElevenLabs and Claude while connected. Live voice does not receive your text history or files. Live voice is not recorded or saved by Vaultlix. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. ElevenLabs and Claude process voice conversations under their own privacy policies. Nexa cannot read your private chats, hidden chats or contacts.</p>
-      <p>Vaultlix does not save these AI messages to your account. Your latest 30 exchanges are saved encrypted on this device so you can return to them. App Lock hides the conversation. New chat, sign-out or Emergency Exit clears this local history. Clearing here does not delete any records OpenAI may retain under its policies.</p>
+      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Mira and Nilan live voice use ElevenLabs expressive speech with Claude for replies, supporting Tamil and English. Microphone audio and the spoken conversation are processed by ElevenLabs and Claude while connected. Live voice does not receive your text history or files. Voice audio is not recorded by Vaultlix. Recent voice text and short summaries are saved encrypted on this device so Mira and Nilan can continue when you reconnect. Selected context is sent to ElevenLabs and Claude on reconnection; Claude also creates summaries. Voice memory is separate from your text chat, stays on this device, and can be cleared with the Memory controls. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. ElevenLabs and Claude process voice conversations under their own privacy policies. Nexa cannot read your private chats, hidden chats or contacts.</p>
+      <p>Vaultlix does not save these AI messages to your account. Your latest 30 exchanges are saved encrypted on this device so you can return to them. App Lock hides the conversation. New chat, sign-out or Emergency Exit clears local text history and voice memory. Clearing local history or voice memory does not delete records OpenAI, ElevenLabs or Claude may retain under their policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
       <a href="https://elevenlabs.io/privacy-policy" target="_blank" rel="noopener noreferrer">ElevenLabs privacy policy</a>
     </div>
     <div class="vaisha-status" role="status"></div>
-    <div class="vaisha-voice-picker"><label for="vaisha-voice-select">Live voice</label><select id="vaisha-voice-select" aria-label="Choose live voice"><option value="meera">Mira (female)</option><option value="nilan">Nilan (male)</option></select></div>
+    <div class="vaisha-voice-picker"><button type="button" data-action="memory" aria-expanded="false">Memory</button><label for="vaisha-voice-select">Live voice</label><select id="vaisha-voice-select" aria-label="Choose live voice"><option value="meera">Mira (female)</option><option value="nilan">Nilan (male)</option></select></div>
+    <section class="vaisha-memory" hidden aria-label="Voice memory"><strong>Shared by Mira and Nilan</strong><p>Recent voice context is saved encrypted on this device and shared with the voice providers when you reconnect. Audio is not recorded.</p><p class="vaisha-memory-state" role="status"></p><div class="vaisha-memory-notes"></div><div class="vaisha-memory-actions"><button type="button" data-action="memory-forget">Forget latest conversation</button><button type="button" data-action="memory-clear">Clear all voice memory</button></div></section>
     <form class="vaisha-voice-invite" hidden aria-label="Enable live voice">
       <strong>Live voice is invite-only</strong>
       <p>Enter the one-time code shared with you to enable voice for this Vaultlix account.</p>
@@ -98,6 +100,9 @@
       if (action === 'attach' && usable() && configured && !controller && !voiceActive) panel.querySelector('#vaisha-file').click();
       if (action === 'remove-attachment') clearAttachment();
       if (action === 'voice') void startVoice();
+      if (action === 'memory') void toggleVoiceMemory();
+      if (action === 'memory-forget') forgetVoiceMemory(false);
+      if (action === 'memory-clear') forgetVoiceMemory(true);
       if (action === 'voice-invite-cancel') clearVoiceInvite();
       if (action === 'dictation') void startDictation();
       if (action === 'dictation-stop') void window.VaultlixVaishaDictation?.stop();
@@ -111,8 +116,8 @@
         input.dispatchEvent(new Event('input')); input.focus();
       }
       if (action === 'close') close();
-      if (action === 'new' && (!turns.length || confirm('Clear this Nexa conversation and start a new chat?'))) {
-        clearVoiceInvite(); window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); clearAttachment(); cancelReply(); turns = []; bridge?.clearHistory?.(); errorBox.hidden = true; render();
+      if (action === 'new' && (!turns.length || confirm('Clear this Nexa conversation and voice memory, and start a new chat?'))) {
+        clearVoiceInvite(); window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); clearAttachment(); cancelReply(); voiceMemory?.clear(); turns = []; bridge?.clearHistory?.(); errorBox.hidden = true; render();
       }
       if (action === 'stop') { cancelReply(); render(); }
       if (action === 'info') {
@@ -256,6 +261,41 @@
     finally {if(usable()&&flow===voiceFlow){voiceStartPending=false;form.querySelector('[type="submit"]').disabled=false;updateControls();}}
   }
 
+  function renderVoiceMemory(){
+    if(!panel)return;const sessions=voiceMemory?.snapshot().sessions||[];
+    panel.querySelector('.vaisha-memory-state').textContent=sessions.length?`${sessions.length} recent conversation${sessions.length===1?'':'s'} remembered on this device.`:'No voice conversations remembered yet.';
+    const notes=panel.querySelector('.vaisha-memory-notes');notes.replaceChildren();
+    for(const session of sessions){const note=element('p','',session.summary||'Recent voice context saved. A short summary will be prepared when available.');notes.appendChild(note);}
+    panel.querySelector('[data-action="memory-forget"]').disabled=!sessions.length;
+    panel.querySelector('[data-action="memory-clear"]').disabled=false;
+  }
+  async function ensureVoiceMemory(){
+    if(!bridge?.loadVoiceMemory)return null;
+    if(!window.VaultlixNexaMemory){
+      if(!memoryScriptPromise)memoryScriptPromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-memory.js?v=1';script.onload=resolve;script.onerror=()=>{memoryScriptPromise=null;script.remove();reject(Error('Voice memory could not load. Please reopen Nexa.'));};document.head.appendChild(script);});
+      await memoryScriptPromise;
+    }
+    if(!usable())return null;
+    if(!voiceMemory){
+      const accountBridge=bridge,memoryOwner=owner;
+      voiceMemory=window.VaultlixNexaMemory.create({load:()=>accountBridge.loadVoiceMemory(),save:value=>accountBridge.saveVoiceMemory(value),clear:()=>accountBridge.clearVoiceMemory(),onError:message=>{if(usable())showError(message);},canSummarize:()=>usable()&&!document.hidden&&owner===memoryOwner,onChange:()=>{if(owner===memoryOwner&&usable())renderVoiceMemory();},summarize:async(value,signal)=>{
+        const account=identity();if(!usable()||account?.accountId!==memoryOwner||document.hidden)return null;
+        const response=await fetch('/api/vaisha/voice/memory/summarize',{method:'POST',credentials:'same-origin',cache:'no-store',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({...value,accountId:account.accountId,sessionToken:account.sessionToken})});
+        if(!response.ok)return null;const result=await response.json();return result.summary;
+      }});
+    }
+    const memory=voiceMemory;await memory.load();return usable()&&voiceMemory===memory?memory:null;
+  }
+  async function toggleVoiceMemory(){
+    try{await ensureVoiceMemory();if(!usable())return;const box=panel.querySelector('.vaisha-memory');box.hidden=!box.hidden;panel.querySelector('[data-action="memory"]').setAttribute('aria-expanded',String(!box.hidden));renderVoiceMemory();}
+    catch(error){if(usable())showError(error.message);}
+  }
+  function forgetVoiceMemory(all){
+    window.VaultlixVaishaVoice?.end();
+    if(all){voiceMemory?.clear();bridge?.clearVoiceMemory?.();}else voiceMemory?.forgetLast();
+    renderVoiceMemory();statusLine.textContent=all?'Voice memory cleared.':'Latest voice conversation forgotten.';
+  }
+
   async function startVoice() {
     if(!usable()||!configured||controller||voiceActive||dictationActive||voiceStartPending)return;
     if(bridge?.hasActiveCall?.()){showError('End your current call before starting Nexa voice.');return;}
@@ -270,11 +310,13 @@
         panel.querySelector('#vaisha-voice-code').focus();return;
       }
       panel.querySelector('.vaisha-voice-invite').hidden=true;
-      if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=6';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
+      if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=7';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
       await voiceModulePromise;if(!usable()||flow!==voiceFlow||!voiceStartPending||document.hidden)return;
+      const memory=await ensureVoiceMemory();if(!usable()||flow!==voiceFlow||document.hidden)return;memory?.start();
       const account=identity();
-      await window.VaultlixVaishaVoice.start({voice:panel.querySelector('#vaisha-voice-select').value||'meera',credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
+      await window.VaultlixVaishaVoice.start({memory:memory?.context()||'',onTranscript:message=>memory?.record(message),voice:panel.querySelector('#vaisha-voice-select').value||'meera',credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
         voiceActive=state.active;
+        if(!state.active)memory?.finish();
         const bar=panel.querySelector('.vaisha-voice-bar');bar.hidden=!state.active;
         panel.querySelector('.vaisha-voice-status').textContent=state.status;
         const mute=panel.querySelector('[data-action="voice-mute"]');mute.classList.toggle('is-muted',!!state.muted);mute.setAttribute('aria-label',state.muted?'Unmute microphone':'Mute microphone');mute.setAttribute('title',state.muted?'Unmute microphone':'Mute microphone');mute.setAttribute('aria-pressed',String(!!state.muted));
@@ -635,6 +677,7 @@
     const request = statusController = new AbortController();
     const timer = setTimeout(() => request.abort(), 10000);
     try {
+      await ensureVoiceMemory();if(!usable()||statusController!==request)return;void voiceMemory?.compressLatest();
       if (!historyLoaded) {
         const saved = await bridge.loadHistory?.();
         if (!usable() || statusController !== request) return;
@@ -668,6 +711,7 @@
 
   function reset({ preserveHistory = false } = {}) {
     close();
+    voiceMemory?.dispose();voiceMemory=null;
     if (!preserveHistory) bridge?.clearHistory?.();
     turns = []; owner = null; configured = false; historyLoaded = false; bridge = null;
     if (list) list.replaceChildren();

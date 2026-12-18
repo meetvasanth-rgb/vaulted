@@ -9,7 +9,7 @@ export function createVoiceController(Conversation){
     s.abort.abort();Promise.resolve(s.conversation?.endSession()).catch(()=>{});
     s.onState({active:false,status:reason});
   }
-  async function start({credentials,onState,canContinue,voice='meera'}){
+  async function start({credentials,onState,canContinue,voice='meera',memory='',onTranscript=()=>{}}){
     if(current)return;
     if(!navigator.mediaDevices?.getUserMedia)throw Error('Live voice is not supported on this device.');
     const s=current={onState,muted:false,abort:new AbortController()};
@@ -21,9 +21,11 @@ export function createVoiceController(Conversation){
       const url=new URL('/ws/vaisha-voice',window.location.href);url.protocol=url.protocol==='https:'?'wss:':'ws:';
       const conversation=await Conversation.startSession({signedUrl:url.href,connectionType:'websocket',
         libsampleratePath:'/vendor/vaisha-resampler.js',useWakeLock:false,
-        dynamicVariables:{vaultlix_account:credentials.accountId,vaultlix_session:credentials.sessionToken,vaultlix_voice:voice},
+        dynamicVariables:{vaultlix_account:credentials.accountId,vaultlix_session:credentials.sessionToken,vaultlix_voice:voice,vaultlix_memory:memory},
         // The SDK owns tracks and releases them if connection setup fails.
         onConnect:()=>{if(current===s){clearTimeout(s.connectTimer);update('Connected · You can speak now');}},
+        onMessage:message=>{if(current===s&&canContinue())onTranscript(message);},
+        onAgentResponseCorrection:message=>{if(current===s&&canContinue())onTranscript({role:'agent',message:message.corrected_agent_response,event_id:message.event_id});},
         onModeChange:mode=>update(s.muted?'Microphone muted':mode.mode==='speaking'?'Nexa is speaking…':'Listening…'),
         onDisconnect:details=>{if(current===s)end(details?.closeReason||'Voice ended');},
         onError:()=>{if(current===s)end('Voice was interrupted. Please start again.');},

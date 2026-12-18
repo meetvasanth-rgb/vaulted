@@ -4433,7 +4433,7 @@ html.vaultlix-native-android #settings-panel.settings-menu-open .settings-versio
       <p>Vaultlix is hosted on Railway (railway.app). Railway may collect standard infrastructure logs including IP addresses. Please review Railway's privacy policy for details. We use Google Fonts for typography — fonts are loaded from Google's servers. Voice and video calls use Cloudflare's TURN service, which relays DTLS-SRTP-encrypted media packets and processes the connection metadata required to operate the relay but cannot decrypt call audio or video. Push notifications are delivered through Apple's and Google's respective push notification services, which process notification text and delivery metadata. Small message envelopes may also be carried as end-to-end encrypted ciphertext so the device can prepare them before the app opens. These providers do not receive the decryption keys and cannot read those encrypted messages.</p>
       <p>If you open the GIF picker, your device sends searches, language/region settings, and ordinary network information such as your IP address directly to KLIPY. When a GIF is displayed, the recipient's device loads it directly from KLIPY. The selected GIF reference is included inside the end-to-end encrypted Vaultlix message, but the GIF file itself is delivered by KLIPY and is not end-to-end encrypted by Vaultlix. Vaultlix does not send your private number to KLIPY or proxy, cache, or re-host KLIPY media.</p>
       <p>If you expressly use Portrait Studio, the photo you select is sent to OpenAI or Google Gemini to create the requested image. Vaultlix does not keep the selected source photo after that request. Processing providers may retain inputs and outputs under their own data policies. The created image remains on your device unless you choose to use it as your Vaultlix profile image.</p>
-      <p>Nexa is an optional AI assistant powered by OpenAI, supporting text, deliberately selected images and PDFs, and live voice. Only the text you type, any image or PDF you deliberately attach and send, and a bounded recent portion of that AI conversation are sent through Vaultlix's server to OpenAI. Nexa may use OpenAI’s web-search tool for current information; search queries are processed by OpenAI and its search providers. Cited links open external websites. Attached files are sent inline for that request, without a persistent provider file upload or Vaultlix storage. Local chat history retains only the file name and AI analysis, not the original file. File-analysis requests do not enable web search. Invite-only live voice uses ElevenLabs expressive speech for Mira and Nilan, with Claude for replies in Tamil and English. Microphone audio streams through Vaultlix’s temporary relay to ElevenLabs; spoken conversation text is processed by Claude. Vaultlix does not record audio or save a voice transcript. Both ElevenLabs voice agents have audio recording disabled and scheduled deletion enabled. ElevenLabs and Claude processing and retention policies still apply. Closing Nexa, backgrounding, App Lock or ending the session stops the microphone. The message-box microphone can record a draft up to 60 seconds; only tapping its arrow sends the audio to OpenAI for transcription. The recording arrow transcribes the audio and automatically submits the resulting question. Cancelling an unsent recording discards it without upload. Audio drafts and recordings are not retained in AI history. Voice sessions do not automatically receive text history or attachments. Nexa cannot automatically access your private messages, contacts, hidden chats, files or calls. AI requests are authenticated to your Vaultlix account for access and usage limits; your account identifier, private number and session token are not forwarded to OpenAI, ElevenLabs or Claude.</p>
+      <p>Nexa is an optional AI assistant powered by OpenAI, supporting text, deliberately selected images and PDFs, and live voice. Only the text you type, any image or PDF you deliberately attach and send, and a bounded recent portion of that AI conversation are sent through Vaultlix's server to OpenAI. Nexa may use OpenAI’s web-search tool for current information; search queries are processed by OpenAI and its search providers. Cited links open external websites. Attached files are sent inline for that request, without a persistent provider file upload or Vaultlix storage. Local chat history retains only the file name and AI analysis, not the original file. File-analysis requests do not enable web search. Invite-only live voice uses ElevenLabs expressive speech for Mira and Nilan, with Claude for replies in Tamil and English. Microphone audio streams through Vaultlix’s temporary relay to ElevenLabs; spoken conversation text is processed by Claude. Vaultlix does not record voice audio or save voice memory on its server. Recent voice text and compact summaries are saved encrypted on this device, shared by Mira and Nilan. Selected recent context is sent through the temporary relay to ElevenLabs and Claude when you reconnect; Claude also creates summaries. The Voice memory controls can forget the latest conversation or clear all voice memory. New chat, sign-out and Emergency Exit clear local voice memory. Local memory does not sync across devices. Both ElevenLabs voice agents have audio recording disabled and scheduled deletion enabled. ElevenLabs and Claude processing and retention policies still apply. Closing Nexa, backgrounding, App Lock or ending the session stops the microphone. The message-box microphone can record a draft up to 60 seconds; only tapping its arrow sends the audio to OpenAI for transcription. The recording arrow transcribes the audio and automatically submits the resulting question. Cancelling an unsent recording discards it without upload. Audio drafts and recordings are not retained in AI history. Voice sessions do not automatically receive text history or attachments. Nexa cannot automatically access your private messages, contacts, hidden chats, files or calls. AI requests are authenticated to your Vaultlix account for access and usage limits; your account identifier, private number and session token are not forwarded to OpenAI, ElevenLabs or Claude.</p>
       <p>Nexa is not an end-to-end encrypted conversation between people. Vaultlix processes the submitted AI text temporarily to relay the request and reply, but does not save the transcript in its account, message or object stores. The most recent 30 AI exchanges are retained encrypted on this device using your account key. They are not included in account sync or uploaded as a history archive. App Lock hides and clears the in-memory view; unlock restores the local history. New chat, sign-out, account replacement and Emergency Exit clear the local AI history. Operational rate-limit counters and ordinary infrastructure logs may remain. Requests use OpenAI's response-storage setting <code>store: false</code>; this is not a promise of zero provider retention. OpenAI's own data policies apply, and clearing Nexa does not remove any records retained by OpenAI. See <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI's privacy policy</a>.</p>
     </div>
 
@@ -11967,6 +11967,7 @@ const vaishaHistoryVersions = new Map();
 const vaishaHistoryWrites = new Map();
 function clearVaishaHistory(accountId) {
   if (!accountId) return;
+  clearVaishaVoiceMemory(accountId);
   vaishaHistoryVersions.set(accountId, (vaishaHistoryVersions.get(accountId) || 0) + 1);
   try { localStorage.removeItem(`vaultlix_vaisha_history_v1:${accountId}`); } catch (_) {}
 }
@@ -12012,6 +12013,37 @@ function vaishaHistoryBridge(account) {
     clearHistory:() => clearVaishaHistory(id),
   };
 }
+// Voice memory is device-local and account-encrypted, separate from chat backups.
+const vaishaVoiceMemoryVersions=new Map(),vaishaVoiceMemoryWrites=new Map();
+function clearVaishaVoiceMemory(id){
+  if(!id)return;vaishaVoiceMemoryVersions.set(id,(vaishaVoiceMemoryVersions.get(id)||0)+1);
+  try{localStorage.removeItem(`vaultlix_nexa_voice_memory_v1:${id}`);}catch(_){}
+}
+function vaishaVoiceMemoryBridge(account){
+  const id=account.accountId,key=`vaultlix_nexa_voice_memory_v1:${id}`;
+  const current=()=>loadAccountState()?.accountId===id;
+  return {
+    async loadVoiceMemory(){
+      if(!current()||quickLockActive||!account.masterKey)return null;
+      await vaishaVoiceMemoryWrites.get(id);const version=vaishaVoiceMemoryVersions.get(id)||0;
+      try{const encrypted=localStorage.getItem(key);if(!encrypted||encrypted.length>600000)return null;
+        const value=await aesDecryptJson(base64UrlToBytes(account.masterKey),encrypted);
+        return current()&&!quickLockActive&&version===(vaishaVoiceMemoryVersions.get(id)||0)&&value?.v===1&&value.owner===id?value.memory:null;
+      }catch(_){return null;}
+    },
+    saveVoiceMemory(memory){
+      if(!current()||!account.masterKey)return Promise.resolve(false);
+      const version=(vaishaVoiceMemoryVersions.get(id)||0)+1;vaishaVoiceMemoryVersions.set(id,version);
+      const write=(async()=>{try{
+        if(JSON.stringify(memory).length>350000)return false;
+        const encrypted=await aesEncryptJson(base64UrlToBytes(account.masterKey),{v:1,owner:id,memory});
+        if(!current()||version!==vaishaVoiceMemoryVersions.get(id)||encrypted.length>600000)return false;
+        localStorage.setItem(key,encrypted);return true;
+      }catch(_){return false;}})();vaishaVoiceMemoryWrites.set(id,write);return write;
+    },
+    clearVoiceMemory:()=>clearVaishaVoiceMemory(id),
+  };
+}
 let vaishaModulePromise = null;
 async function openVaisha() {
   if (quickLockActive) return;
@@ -12019,14 +12051,14 @@ async function openVaisha() {
   try {
     if (!vaishaModulePromise) vaishaModulePromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/vaisha.js?v=31';
+      script.src = '/vaisha.js?v=32';
       script.onload = resolve;
       script.onerror = () => { script.remove(); vaishaModulePromise = null; reject(new Error('load')); };
       document.head.appendChild(script);
     });
     await vaishaModulePromise;
     if (quickLockActive || !loadAccountState()) return;
-    window.VaultlixVaisha.open({ getAccount:loadAccountState, isLocked:() => quickLockActive, ...vaishaHistoryBridge(loadAccountState()), hasActiveCall:() => [...rooms.values()].some(room => room.callState && room.callState !== 'idle') });
+    window.VaultlixVaisha.open({ getAccount:loadAccountState, isLocked:() => quickLockActive, ...vaishaHistoryBridge(loadAccountState()), ...vaishaVoiceMemoryBridge(loadAccountState()), hasActiveCall:() => [...rooms.values()].some(room => room.callState && room.callState !== 'idle') });
   } catch (error) { toast('Nexa could not open. Check your connection and try again.'); }
 }
 

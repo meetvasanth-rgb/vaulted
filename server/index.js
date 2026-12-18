@@ -63,6 +63,8 @@ const handleVaisha = createVaishaHandler({
   rateLimited,
 });
 const handleVaishaDictation = createVaishaDictationHandler({apiKey:OPENAI_API_KEY,authenticate:authenticateAccountSession,rateLimited,model:process.env.OPENAI_VAISHA_TRANSCRIBE_MODEL || 'gpt-transcribe'});
+const {createVoiceMemoryHandler}=require('./vaisha-voice-memory');
+const handleVaishaVoiceMemory=createVoiceMemoryHandler({apiKey:process.env.ANTHROPIC_API_KEY || '',authenticate:authenticateAccountSession,authorize:accountId=>vaishaVoiceAccessStore.hasAccess(accountId),rateLimited});
 const handleVaishaVoice = createElevenLabsVoice({getClientIp:clientIp,apiKey:process.env.ELEVENLABS_API_KEY || '',agentId:process.env.ELEVENLABS_VAISHA_AGENT_ID || '',
   miraVoiceId:process.env.ELEVENLABS_MIRA_VOICE_ID || undefined,nilanVoiceId:process.env.ELEVENLABS_NILAN_VOICE_ID || '',nilanAgentId:process.env.ELEVENLABS_NILAN_AGENT_ID || '',authorize:accountId=>vaishaVoiceAccessStore.hasAccess(accountId),authenticate:authenticateAccountSession,rateLimited});
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '';
@@ -3362,6 +3364,7 @@ function bodyLimitFor(pathname, req) {
     const id=String(req?.headers?.['x-vaultlix-account'] || ''), token=String(req?.headers?.['x-vaultlix-session'] || '');
     return validAccountId(id) && authenticateAccountSession(id,token) ? 8 * 1024 * 1024 : 128 * 1024;
   }
+  if (pathname === '/api/vaisha/voice/memory/summarize') return 64 * 1024;
   if (pathname === '/api/vaisha/voice/start') return 128 * 1024;
   if (pathname === '/api/account/sync' || pathname === '/api/account/recovery-code') {
     const accountId = String(req?.headers?.['x-vaultlix-account'] || '');
@@ -3588,6 +3591,7 @@ async function dispatchApi(path, method, d, p, res, ip, headers) {
 }
 
 async function api(path, method, d, p, res, ip, headers, transactionClient = null) {
+  if (path === '/api/vaisha/voice/memory/summarize') return handleVaishaVoiceMemory({data:d,res,ip,method});
   if (path === '/api/vaisha/voice/access' || path === '/api/vaisha/voice/redeem') return handleVaishaVoiceAccess({path,method,data:d,res,ip});
   if (path === '/api/vaisha/transcribe') return handleVaishaDictation({method,data:d,res,ip});
   if (path === '/api/vaisha/voice/start' || path === '/api/vaisha/voice/end') return handleVaishaVoice({path,method,data:d,res,ip});

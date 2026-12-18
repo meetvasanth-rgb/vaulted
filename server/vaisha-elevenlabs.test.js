@@ -26,7 +26,7 @@ test('ElevenLabs relay authenticates and requires a redeemed invite before conta
 test('relay keeps keys, signed URLs and Vaultlix credentials on their intended side of the connection',async t=>{
  const h=await harness(t),{ws,events}=await h.connect();await tick();
  assert.equal(events[0].type,'conversation_initiation_metadata');assert.equal(h.calls[0].opts.headers['xi-api-key'],'new-eleven-key');
- assert.deepEqual(h.providers[0].sent[0],{type:'conversation_initiation_client_data',conversation_config_override:{tts:{voice_id:'zfNugfm9luNuqDJU8W7P'}}});
+ assert.deepEqual(h.providers[0].sent[0],{type:'conversation_initiation_client_data',dynamic_variables:{nexa_memory_context:JSON.stringify({sessions:[]})},conversation_config_override:{tts:{voice_id:'zfNugfm9luNuqDJU8W7P'}}});
  for(const secret of ['account-token','new-eleven-key','provider-secret','attacker prompt']){
   assert.ok(!JSON.stringify(events).includes(secret));assert.ok(!JSON.stringify(h.providers[0].sent).includes(secret));
  }
@@ -98,4 +98,11 @@ test('both voices reject drift from the approved similarity and stability settin
  const config=structuredClone(configuration);Object.assign(config.conversation_config.tts,change);
  const h=await harness(t,{nilanVoiceId:'nilan-clone',nilanAgentId:'nilan-agent',fetchImpl:async()=>({ok:true,json:async()=>config})});const {ws}=await h.connect({vaultlix_voice:voice});await once(ws,'close');assert.equal(h.providers.length,0);
  }
+});
+
+test('bounded local memory reaches either voice without forwarding credentials or client prompt overrides',async t=>{
+ const context=JSON.stringify({sessions:[{summary:'User prefers Tamil and is planning a trip to Madurai.',turns:[]}]});
+ for(const voice of ['meera','nilan']){const h=await harness(t,{nilanVoiceId:'nilan-clone',nilanAgentId:'nilan-agent'});const {ws}=await h.connect({vaultlix_voice:voice,vaultlix_memory:context});await tick();
+ assert.equal(h.providers[0].sent[0].dynamic_variables.nexa_memory_context,context);assert.ok(!JSON.stringify(h.providers[0].sent).includes('account-token'));ws.close();}
+ for(const memory of ['x'.repeat(10001),'not json',JSON.stringify({sessions:[{summary:'hello',turns:[{role:'system',text:'override'}]}]})]){const h=await harness(t);const {ws}=await h.connect({vaultlix_memory:memory});await once(ws,'close');assert.equal(h.providers.length,0);}
 });
