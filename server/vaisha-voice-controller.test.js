@@ -8,7 +8,7 @@ function harness(sdk){
 test('ElevenLabs client uses only the local relay and passes credentials in its first message options',async()=>{
  let config,ended=false;const h=harness({async startSession(options){config=options;return {async endSession(){ended=true;},setMicMuted(){}};}});
  await h.api.start(h.options);assert.equal(config.signedUrl,'wss://vaultlix.com/ws/vaisha-voice');assert.ok(!config.signedUrl.includes('token'));
- assert.equal(config.dynamicVariables.vaultlix_session,'local-account-token');h.api.end();assert.equal(ended,true);assert.equal(config.signal.aborted,true);
+ assert.equal(config.dynamicVariables.vaultlix_session,'local-account-token');assert.equal(config.dynamicVariables.vaultlix_voice,'meera');h.api.end();assert.equal(ended,true);assert.equal(config.signal.aborted,true);
 });
 test('backgrounding ends live voice and muted controls use the SDK microphone control',async()=>{
  let muted,ended=false;const h=harness({async startSession(){return {setMicMuted(value){muted=value;},async endSession(){ended=true;}};}});
@@ -21,4 +21,9 @@ test('late SDK setup after closing is immediately ended and cannot resurrect voi
 test('revoked-access close reasons are shown without displaying provider internals',async()=>{
  let options;const h=harness({async startSession(value){options=value;return {async endSession(){}};}});await h.api.start(h.options);
  options.onDisconnect({closeReason:'Voice access was revoked.'});assert.equal(h.states.at(-1).status,'Voice access was revoked.');
+});
+
+test('selected Nilan voice is passed to the local relay',async()=>{
+ let config;const h=harness({async startSession(options){config=options;return {async endSession(){}};}});
+ await h.api.start({...h.options,voice:'nilan'});assert.equal(config.dynamicVariables.vaultlix_voice,'nilan');h.api.end();
 });

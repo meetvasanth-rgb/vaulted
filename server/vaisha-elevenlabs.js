@@ -3,9 +3,10 @@ const {WebSocket,WebSocketServer}=require('ws');
 const BASE='https://api.elevenlabs.io/v1/convai';
 const MAX_BUFFER=512*1024;
 const PUBLIC_EVENTS=new Set(['conversation_initiation_metadata','audio','interruption','agent_response','agent_response_correction','user_transcript','agent_response_complete']);
-function createElevenLabsVoice({apiKey,agentId,authenticate,authorize,rateLimited,fetchImpl=fetch,WebSocketImpl=WebSocket,maxDurationMs=300000,accessCheckIntervalMs=15000,authTimeoutMs=5000,maxConcurrent=4,getClientIp=req=>req.socket.remoteAddress||'unknown'}){
+function createElevenLabsVoice({apiKey,agentId,nilanVoiceId,nilanAgentId,authenticate,authorize,rateLimited,fetchImpl=fetch,WebSocketImpl=WebSocket,maxDurationMs=300000,accessCheckIntervalMs=15000,authTimeoutMs=5000,maxConcurrent=4,getClientIp=req=>req.socket.remoteAddress||'unknown'}){
   const wss=new WebSocketServer({noServer:true,maxPayload:64*1024,perMessageDeflate:false});
   const active=new Set();
+  const voices=Object.freeze({meera:'zfNugfm9luNuqDJU8W7P',nilan:nilanVoiceId});
   const configured=()=>!!apiKey&&/^[A-Za-z0-9_-]{1,100}$/.test(agentId||'');
   function upgrade(req,socket,head){
     // Browsers must originate from the same app. No bearer tokens in URLs.
@@ -48,23 +49,27 @@ function createElevenLabsVoice({apiKey,agentId,authenticate,authorize,rateLimite
           if(!/^[a-f0-9]{64}$/.test(accountId||'')||typeof sessionToken!=='string'||!authenticate(accountId,sessionToken))return stop('Sign in to use Nexa voice.');
           if(!await authorize(accountId))return stop('A one-time invitation code is required for Nexa voice.');
           if(ended)return;
+          const choice=auth?.vaultlix_voice??'meera';
+          if(typeof choice!=='string'||!Object.hasOwn(voices,choice)||!voices[choice])return stop('Choose an available Nexa voice.');
+          const voiceId=voices[choice];
+          const selectedAgentId=choice==='nilan'?nilanAgentId:agentId;
+          if(!/^[A-Za-z0-9_-]{1,100}$/.test(selectedAgentId||''))return stop('This Nexa voice is temporarily unavailable.');
           if(!configured())return stop('Nexa voice is temporarily unavailable.');
           if(active.size>=maxConcurrent||[...active].some(ws=>ws.voiceOwner===accountId))return stop('A voice session is already running. Try again later.');
           client.voiceOwner=accountId;active.add(client);
           if(await rateLimited(`vaisha-voice-minute:${accountId}`,2,60000)||await rateLimited(`vaisha-voice-day:${accountId}`,10,86400000)||await rateLimited(`vaisha-voice-ip:${ip}`,20,3600000))return stop('Voice limit reached. Please try again later.');
           if(ended)return;
           const headers={'xi-api-key':apiKey};
-          const configResponse=await fetchImpl(`${BASE}/agents/${encodeURIComponent(agentId)}`,{headers,signal:controller.signal});
+          const configResponse=await fetchImpl(`${BASE}/agents/${encodeURIComponent(selectedAgentId)}`,{headers,signal:controller.signal});
           if(!configResponse.ok)return stop('Nexa voice setup is unavailable.');
           const config=await configResponse.json();
           // A public agent would bypass Vaultlix's invitation checks. Fail closed.
           const settings=config.platform_settings,conversation=config.conversation_config;
           const prompt=conversation?.agent?.prompt;
-          // ElevenLabs appends /chat/completions; this setting must be the API base URL.
-          // Current Claude models also reject the provider's default temperature=0.
-          const claude=prompt?.llm==='custom-llm'&&['https://api.anthropic.com/v1','https://api.anthropic.com/v1/'].includes(prompt.custom_llm?.url)&&prompt.custom_llm?.model_id?.startsWith('claude-')&&prompt.temperature===1;
+          // Both voices use the same managed Claude model; no external-LLM fallback.
+          const claude=prompt?.llm==='claude-sonnet-5-5'&&!prompt.custom_llm;
           if(settings?.auth?.enable_auth!==true||settings?.privacy?.record_voice!==false||settings?.privacy?.retention_days!==0||!claude)return stop('Nexa voice setup needs attention.');
-          const response=await fetchImpl(`${BASE}/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}&include_conversation_id=true`,{headers,signal:controller.signal});
+          const response=await fetchImpl(`${BASE}/conversation/get-signed-url?agent_id=${encodeURIComponent(selectedAgentId)}&include_conversation_id=true`,{headers,signal:controller.signal});
           if(!response.ok)return stop('Nexa voice could not connect. Please try again.');
           const data=await response.json();const url=new URL(data.signed_url);
           if(url.protocol!=='wss:'||url.hostname!=='api.elevenlabs.io'||url.pathname!=='/v1/convai/conversation')return stop('Nexa voice could not connect.');
@@ -75,8 +80,8 @@ function createElevenLabsVoice({apiKey,agentId,authenticate,authorize,rateLimite
           upstream.on('close',code=>stop(code===1000?'Voice ended.':'Nexa could not generate a reply. Please try again.'));
           upstream.on('open',()=>{
             if(ended)return upstream.terminate();
-            // Never forward account credentials, client prompts, tools, or overrides.
-            upstream.send(JSON.stringify({type:'conversation_initiation_client_data'}));
+            // Only the server-selected voice override is sent; client overrides and credentials stay local.
+            upstream.send(JSON.stringify({type:'conversation_initiation_client_data',conversation_config_override:{tts:{voice_id:voiceId}}}));
           });
           upstream.on('message',data=>{
             if(ended)return;

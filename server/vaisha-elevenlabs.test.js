@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http'),{EventEmitter,once}=require('node:events');
 const {WebSocket}=require('ws'),{createElevenLabsVoice}=require('./vaisha-elevenlabs');
 const accountId='a'.repeat(64);
-const configuration={platform_settings:{auth:{enable_auth:true},privacy:{record_voice:false,retention_days:0}},conversation_config:{agent:{prompt:{llm:'custom-llm',temperature:1,custom_llm:{url:'https://api.anthropic.com/v1/',model_id:'claude-sonnet-5-5'}}}}};
+const configuration={platform_settings:{auth:{enable_auth:true},privacy:{record_voice:false,retention_days:0}},conversation_config:{agent:{prompt:{llm:'claude-sonnet-5-5',temperature:1}}}};
 async function harness(t,options={}){
  const calls=[],providers=[];
  class Provider extends EventEmitter{
@@ -26,7 +26,7 @@ test('ElevenLabs relay authenticates and requires a redeemed invite before conta
 test('relay keeps keys, signed URLs and Vaultlix credentials on their intended side of the connection',async t=>{
  const h=await harness(t),{ws,events}=await h.connect();await tick();
  assert.equal(events[0].type,'conversation_initiation_metadata');assert.equal(h.calls[0].opts.headers['xi-api-key'],'new-eleven-key');
- assert.deepEqual(h.providers[0].sent[0],{type:'conversation_initiation_client_data'});
+ assert.deepEqual(h.providers[0].sent[0],{type:'conversation_initiation_client_data',conversation_config_override:{tts:{voice_id:'zfNugfm9luNuqDJU8W7P'}}});
  for(const secret of ['account-token','new-eleven-key','provider-secret','attacker prompt']){
   assert.ok(!JSON.stringify(events).includes(secret));assert.ok(!JSON.stringify(h.providers[0].sent).includes(secret));
  }
@@ -56,10 +56,19 @@ test('provider pings are answered without exposing internal errors or sensitive 
 });
 
 
-test('Claude voice rejects endpoint URLs and unsupported temperature before starting a provider call',async t=>{
- for(const change of [p=>{p.custom_llm.url='https://api.anthropic.com/v1/chat/completions';},p=>{p.temperature=0;}]){
-  const config=structuredClone(configuration);change(config.conversation_config.agent.prompt);
-  const h=await harness(t,{fetchImpl:async()=>({ok:true,json:async()=>config})});
-  const {ws}=await h.connect();await once(ws,'close');assert.equal(h.providers.length,0);
+test('voice fails closed for an external LLM or an unexpected managed model',async t=>{
+ for(const prompt of [{llm:'custom-llm',custom_llm:{url:'https://api.anthropic.com/v1/'}},{llm:'gpt-4o'}]){
+ const config=structuredClone(configuration);config.conversation_config.agent.prompt=prompt;
+ const h=await harness(t,{fetchImpl:async()=>({ok:true,json:async()=>config})});const {ws}=await h.connect();await once(ws,'close');assert.equal(h.providers.length,0);
  }
+});
+
+test('Nilan maps to its configured voice and unknown voice choices never reach the provider',async t=>{
+ const h=await harness(t,{nilanVoiceId:'nilan-configured-id',nilanAgentId:'private-nilan-agent',fetchImpl:async(url)=>({ok:true,json:async()=>url.includes('/agents/')?{...configuration,conversation_config:{agent:{prompt:{llm:'claude-sonnet-5-5'}}}}:{signed_url:'wss://api.elevenlabs.io/v1/convai/conversation?conversation_signature=provider-secret'}})});const {ws}=await h.connect({vaultlix_voice:'nilan'});await tick();
+ assert.deepEqual(h.providers[0].sent[0].conversation_config_override,{tts:{voice_id:'nilan-configured-id'}});ws.close();
+ for(const choice of ['other-id','__proto__',{},null]){
+  if(choice===null)continue;
+  const denied=await harness(t);const connection=await denied.connect({vaultlix_voice:choice});await once(connection.ws,'close');assert.equal(denied.calls.length,0);
+ }
+ const missing=await harness(t);const c=await missing.connect({vaultlix_voice:'nilan'});await once(c.ws,'close');assert.equal(missing.calls.length,0);
 });

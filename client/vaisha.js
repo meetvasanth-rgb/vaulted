@@ -24,7 +24,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=16';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=17';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -46,6 +46,7 @@
       <a href="https://elevenlabs.io/privacy-policy" target="_blank" rel="noopener noreferrer">ElevenLabs privacy policy</a>
     </div>
     <div class="vaisha-status" role="status"></div>
+    <div class="vaisha-voice-picker"><label for="vaisha-voice-select">Live voice</label><select id="vaisha-voice-select" aria-label="Choose live voice"><option value="meera">Meera (female)</option><option value="nilan">Nilan (male)</option></select></div>
     <form class="vaisha-voice-invite" hidden aria-label="Enable live voice">
       <strong>Live voice is invite-only</strong>
       <p>Enter the one-time code shared with you to enable voice for this Vaultlix account.</p>
@@ -269,10 +270,10 @@
         panel.querySelector('#vaisha-voice-code').focus();return;
       }
       panel.querySelector('.vaisha-voice-invite').hidden=true;
-      if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=3';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
+      if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=4';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
       await voiceModulePromise;if(!usable()||flow!==voiceFlow||!voiceStartPending||document.hidden)return;
       const account=identity();
-      await window.VaultlixVaishaVoice.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
+      await window.VaultlixVaishaVoice.start({voice:panel.querySelector('#vaisha-voice-select').value||'meera',credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
         voiceActive=state.active;
         const bar=panel.querySelector('.vaisha-voice-bar');bar.hidden=!state.active;
         panel.querySelector('.vaisha-voice-status').textContent=state.status;
@@ -290,6 +291,7 @@
   }
 
   function updateControls() {
+    panel.querySelector('#vaisha-voice-select').disabled=voiceStartPending||voiceActive;
     input.disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive;
     panel.querySelector('[data-action="attach"]').disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive || readingAttachment;
     panel.querySelector('[data-action="voice"]').disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive || readingAttachment || !!pendingAttachment;

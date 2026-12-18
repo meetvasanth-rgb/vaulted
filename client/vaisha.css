@@ -49,3 +49,5 @@ body.vaisha-open{overflow:hidden}
 .vaisha-voice-invite>div{display:flex;gap:10px;margin-top:12px}
 .vaisha-voice-invite button{font:inherit;padding:10px 16px;border:0;border-radius:12px;background:#6d2b46;color:white;min-height:44px}
 .vaisha-voice-invite button[data-action]{background:#eee3e8;color:#642b43}
+
+.vaisha-voice-picker{display:flex;align-items:center;justify-content:center;gap:10px;padding:4px 16px 10px;font-size:14px;color:#765d66}.vaisha-voice-picker select{font:inherit;color:#6b2540;background:#fff;border:1px solid #e4d5dc;border-radius:18px;padding:7px 28px 7px 12px;max-width:70%}.vaisha-voice-picker select:disabled{opacity:.6}
