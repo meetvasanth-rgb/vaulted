@@ -14,7 +14,7 @@ export function createVoiceController(Conversation){
     if(!navigator.mediaDevices?.getUserMedia)throw Error('Live voice is not supported on this device.');
     const s=current={onState,muted:false,abort:new AbortController()};
     const update=status=>{if(current===s)onState({active:true,muted:s.muted,status});};
-    update('Connecting to Nexa · Voice by ElevenLabs');
+    update(voice==='meera'?'Connecting to Mira · Tamil & English':'Connecting to Nilan');
     s.guard=setInterval(()=>{if(current===s&&!canContinue())end('Voice ended');},500);
     s.connectTimer=setTimeout(()=>{if(current===s)end('Voice connection timed out. Please try again.');},45000);
     try{

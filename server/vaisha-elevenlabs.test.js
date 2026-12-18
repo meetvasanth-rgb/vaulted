@@ -81,3 +81,12 @@ test('Mira replaces the female voice for both existing clients and the legacy me
  assert.equal(h.providers[0].sent[0].conversation_config_override.tts.voice_id,'approved-mira-voice');ws.close();
  }
 });
+
+test('only authenticated invited Mira routes to Sarvam; Nilan stays on ElevenLabs',async t=>{
+ const used=[];
+ class Sarvam extends EventEmitter{constructor(config){super();this.readyState=1;this.bufferedAmount=0;used.push(config);setImmediate(()=>this.emit('open'));}send(){this.emit('message',JSON.stringify({type:'conversation_initiation_metadata',conversation_initiation_metadata_event:{}}));}terminate(){this.readyState=3;}}
+ const options={sarvamApiKey:'sarvam-key',sarvamVoiceId:'mira-clone',claudeKey:'claude-key',SarvamImpl:Sarvam};
+ const denied=await harness(t,{...options,authorize:async()=>false});const d=await denied.connect();await once(d.ws,'close');assert.equal(used.length,0);
+ const h=await harness(t,options);const {ws,events}=await h.connect();await tick();assert.equal(used.length,1);assert.equal(h.calls.length,0);assert.equal(events[0].type,'conversation_initiation_metadata');assert.ok(!JSON.stringify(events).includes('key'));ws.close();
+ const n=await harness(t,{...options,nilanVoiceId:'nilan-id',nilanAgentId:'nilan-agent'});const nilan=await n.connect({vaultlix_voice:'nilan'});await tick();assert.equal(used.length,1);assert.equal(n.providers.length,1);nilan.ws.close();
+});
