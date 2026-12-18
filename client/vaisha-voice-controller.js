@@ -1,0 +1,42 @@
+// Live audio is handled by the official ElevenLabs SDK. Credentials are sent
+// only to Vaultlix's relay in its first message, never in a URL or to ElevenLabs.
+export function createVoiceController(Conversation){
+  let current=null;
+  function end(reason='Voice ended'){
+    const s=current;if(!s)return;current=null;
+    clearTimeout(s.timer);clearTimeout(s.connectTimer);clearInterval(s.guard);
+    // The pinned SDK build closes pending handshakes and releases late mic tracks on abort.
+    s.abort.abort();Promise.resolve(s.conversation?.endSession()).catch(()=>{});
+    s.onState({active:false,status:reason});
+  }
+  async function start({credentials,onState,canContinue}){
+    if(current)return;
+    if(!navigator.mediaDevices?.getUserMedia)throw Error('Live voice is not supported on this device.');
+    const s=current={onState,muted:false,abort:new AbortController()};
+    const update=status=>{if(current===s)onState({active:true,muted:s.muted,status});};
+    update('Connecting to Vaisha · Voice by ElevenLabs');
+    s.guard=setInterval(()=>{if(current===s&&!canContinue())end('Voice ended');},500);
+    s.connectTimer=setTimeout(()=>{if(current===s)end('Voice connection timed out. Please try again.');},45000);
+    try{
+      const url=new URL('/ws/vaisha-voice',window.location.href);url.protocol=url.protocol==='https:'?'wss:':'ws:';
+      const conversation=await Conversation.startSession({signedUrl:url.href,connectionType:'websocket',
+        libsampleratePath:'/vendor/vaisha-resampler.js',useWakeLock:false,
+        dynamicVariables:{vaultlix_account:credentials.accountId,vaultlix_session:credentials.sessionToken},
+        // The SDK owns tracks and releases them if connection setup fails.
+        onConnect:()=>{if(current===s){clearTimeout(s.connectTimer);update('Connected · You can speak now');}},
+        onModeChange:mode=>update(s.muted?'Microphone muted':mode.mode==='speaking'?'Vaisha is speaking…':'Listening…'),
+        onDisconnect:details=>{if(current===s)end(details?.closeReason||'Voice ended');},
+        onError:()=>{if(current===s)end('Voice was interrupted. Please start again.');},
+        signal:s.abort.signal,
+      });
+      if(current!==s||!canContinue()){await conversation.endSession();if(current===s)end();return;}
+      s.conversation=conversation;
+      s.timer=setTimeout(()=>{if(current===s)end('Five-minute voice session ended');},300000);
+    }catch(error){if(current===s)end(error.name==='NotAllowedError'?'Microphone permission was not granted.':error.name==='NotFoundError'?'No microphone was found.':error.closeReason||'Voice could not connect. Please try again.');}
+  }
+  function mute(){const s=current;if(!s?.conversation)return;s.muted=!s.muted;s.conversation.setMicMuted(s.muted);s.onState({active:true,muted:s.muted,status:s.muted?'Microphone muted':'Listening…'});}
+  function resume(){Promise.resolve(current?.conversation?.setVolume({volume:1})).catch(()=>{});}
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)end('Voice ended while the app was in the background');});
+  window.addEventListener('pagehide',()=>end());
+  return {start,end,mute,resume};
+}

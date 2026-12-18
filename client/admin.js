@@ -24,6 +24,7 @@
       const stats = await response.json();
       if (!adminKey || adminKey !== key) return;
       render(stats);
+      if(initial) void loadVoiceInvites();
       if (!healthTimer) { loadHealth(); healthTimer=setInterval(loadHealth,30000); }
       loadSafetyReports();
       $('login').hidden = true;
@@ -76,6 +77,58 @@
       }
     } finally {healthBusy=false;}
   }
+
+  async function voiceInviteRequest(path, body) {
+    const key=adminKey;
+    if(!key)return null;
+    const response=await fetch('/api/admin/vaisha-voice/'+path,{method:body?'POST':'GET',cache:'no-store',signal:AbortSignal.timeout(10000),
+      headers:{Authorization:`Bearer ${key}`,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+    const data=await response.json();
+    if(adminKey!==key)return null;
+    if(!response.ok)throw Error(data.error||'Voice invitations are unavailable.');
+    return data;
+  }
+  async function loadVoiceInvites() {
+    const key=adminKey;
+    try {
+      const data=await voiceInviteRequest('invites');if(!data)return;
+      const items=data.invites.map(invite=>{
+        const item=document.createElement('li'),label=document.createElement('span');
+        label.textContent=`${invite.privateNumber||'Any one account'} · ${invite.status} · created ${new Date(invite.createdAt).toLocaleString()}${invite.status==='unused'?' · code expires '+new Date(invite.expiresAt).toLocaleString():''}`;
+        item.append(label);
+        if(['enabled','unused'].includes(invite.status)){
+          const button=document.createElement('button');button.type='button';button.textContent=invite.status==='enabled'?'Revoke access':'Cancel code';
+          button.addEventListener('click',async()=>{
+            const currentKey=adminKey;button.disabled=true;
+            try {const result=await voiceInviteRequest('revoke',{id:invite.id});if(!result)return;$('voice-invite-status').textContent='Revoked. Active voice sessions stop within 15 seconds.';await loadVoiceInvites();}
+            catch(error){if(adminKey===currentKey)$('voice-invite-status').textContent=error.message;}
+            finally {button.disabled=false;}
+          });item.append(button);
+        }
+        return item;
+      });
+      if(!items.length){const item=document.createElement('li');item.textContent='No voice invitations yet.';items.push(item);}
+      $('voice-invites-list').replaceChildren(...items);
+    }catch(error){if(adminKey===key)$('voice-invite-status').textContent=error.message;}
+  }
+  $('voice-invite-form').addEventListener('submit',async event=>{
+    event.preventDefault();const key=adminKey,button=$('voice-invite-create');button.disabled=true;
+    $('voice-invite-code').value='';$('voice-invite-result').hidden=true;
+    try {
+      const result=await voiceInviteRequest('invites',{privateNumber:$('voice-invite-number').value,expiryHours:Number($('voice-invite-expiry').value)});
+      if(!result)return;
+      $('voice-invite-code').value=result.code;$('voice-invite-result').hidden=false;
+      $('voice-invite-status').textContent='Share this code privately. It works for one account; access continues until revoked.';
+      await loadVoiceInvites();
+    }catch(error){if(adminKey===key)$('voice-invite-status').textContent=error.message;}
+    finally {button.disabled=false;}
+  });
+  $('voice-invites-refresh').addEventListener('click',()=>void loadVoiceInvites());
+  $('voice-invite-copy').addEventListener('click',async()=>{
+    const key=adminKey,code=$('voice-invite-code').value;if(!key||!code)return;
+    try{await navigator.clipboard.writeText(code);if(adminKey===key)$('voice-invite-status').textContent='Code copied.';}
+    catch(_){if(adminKey===key){$('voice-invite-code').select();$('voice-invite-status').textContent='Select and copy the code above.';}}
+  });
 
   function render(s) {
     $('live-dot').textContent = 'Live';
@@ -437,9 +490,11 @@
     $('admin-key').value = '';
     loadStats(true);
   });
-  $('refresh').addEventListener('click', () => { loadStats(false); loadHealth(); });
+  $('refresh').addEventListener('click', () => { loadStats(false); loadHealth(); loadVoiceInvites(); });
   function signOut() {
     adminKey = '';
+    $('voice-invite-code').value='';$('voice-invite-number').value='';$('voice-invite-result').hidden=true;
+    $('voice-invites-list').replaceChildren();$('voice-invite-status').textContent='';
     clearClaimQr();$('allocate-link').value='';$('allocate-result').hidden=true;$('allocate-status').textContent='';
     $('announcement-status').textContent='';
     clearInterval(healthTimer); healthTimer=null;

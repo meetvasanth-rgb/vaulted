@@ -23,7 +23,8 @@ const { SafetyStore } = require('./safety-store');
 const { guardedSocketTask, serializedSocketTask } = require('./socket-task');
 const { buildHistoryPage } = require('./history-page');
 const { createVaishaHandler } = require('./vaisha');
-const { createVaishaVoiceHandler } = require('./vaisha-voice');
+const { createElevenLabsVoice } = require('./vaisha-elevenlabs');
+const { VoiceAccessStore, createVoiceAccessHandler } = require('./vaisha-voice-access');
 const { createVaishaDictationHandler } = require('./vaisha-dictation');
 const { repairPollRestoreWindow } = require('./poll-restore-window');
 let safetyStore;
@@ -62,7 +63,7 @@ const handleVaisha = createVaishaHandler({
   rateLimited,
 });
 const handleVaishaDictation = createVaishaDictationHandler({apiKey:OPENAI_API_KEY,authenticate:authenticateAccountSession,rateLimited,model:process.env.OPENAI_VAISHA_TRANSCRIBE_MODEL || 'gpt-transcribe'});
-const handleVaishaVoice = createVaishaVoiceHandler({apiKey:OPENAI_API_KEY,authenticate:authenticateAccountSession,rateLimited,model:process.env.OPENAI_VAISHA_VOICE_MODEL || 'gpt-realtime-mini'});
+const handleVaishaVoice = createElevenLabsVoice({getClientIp:clientIp,apiKey:process.env.ELEVENLABS_API_KEY || '',agentId:process.env.ELEVENLABS_VAISHA_AGENT_ID || '',authorize:accountId=>vaishaVoiceAccessStore.hasAccess(accountId),authenticate:authenticateAccountSession,rateLimited});
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '';
 if (ADMIN_KEY && ADMIN_KEY.length < 32) console.warn('ADMIN_KEY is shorter than 32 characters — replace it with a stronger key.');
 // Named rooms are meant to persist for 4 days of inactivity, one-time
@@ -146,6 +147,8 @@ const objectStorage = new EncryptedObjectStorage();
 let postgresEnabled = false;
 let objectStorageEnabled = false;
 let adminAnnouncementTimer = null;
+const vaishaVoiceAccessStore = new VoiceAccessStore(() => postgresEnabled ? postgresStore.pool : null);
+const handleVaishaVoiceAccess = createVoiceAccessHandler({store:vaishaVoiceAccessStore,authenticate:authenticateAccountSession,rateLimited,findAccount:accountByPrivateNumber,configured:()=>handleVaishaVoice.configured()});
 const ANNOUNCEMENT_THUMBNAIL_LIFETIME_MS = 49 * 60 * 60 * 1000;
 const ANNOUNCEMENT_SCHEDULE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -3584,6 +3587,7 @@ async function dispatchApi(path, method, d, p, res, ip, headers) {
 }
 
 async function api(path, method, d, p, res, ip, headers, transactionClient = null) {
+  if (path === '/api/vaisha/voice/access' || path === '/api/vaisha/voice/redeem') return handleVaishaVoiceAccess({path,method,data:d,res,ip});
   if (path === '/api/vaisha/transcribe') return handleVaishaDictation({method,data:d,res,ip});
   if (path === '/api/vaisha/voice/start' || path === '/api/vaisha/voice/end') return handleVaishaVoice({path,method,data:d,res,ip});
   if (path === '/api/vaisha/chat' || path === '/api/vaisha/status') {
@@ -6884,7 +6888,7 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
   // with crypto.timingSafeEqual rather than !== so a wrong guess can't be
   // narrowed down via response-time differences; timingSafeEqual throws on
   // mismatched buffer lengths, so that has to be checked first.
-  if ((path === '/api/admin/stats' && method === 'GET') || (path === '/api/admin/health' && method === 'GET') || (path === '/api/admin/allocate-number' && method === 'POST') || (path === '/api/admin/announcements' && method === 'POST') || (path === '/api/admin/test-account' && method === 'POST') || (path === '/api/admin/safety' && ['GET','POST'].includes(method))) {
+  if ((path === '/api/admin/stats' && method === 'GET') || (path === '/api/admin/vaisha-voice/invites' && ['GET','POST'].includes(method)) || (path === '/api/admin/vaisha-voice/revoke' && method === 'POST') || (path === '/api/admin/health' && method === 'GET') || (path === '/api/admin/allocate-number' && method === 'POST') || (path === '/api/admin/announcements' && method === 'POST') || (path === '/api/admin/test-account' && method === 'POST') || (path === '/api/admin/safety' && ['GET','POST'].includes(method))) {
     const authHeader = (headers && headers['authorization']) || '';
     const bearerMatch = /^Bearer (.+)$/.exec(authHeader);
     const providedKey = bearerMatch ? bearerMatch[1] : null;
@@ -6904,6 +6908,7 @@ async function api(path, method, d, p, res, ip, headers, transactionClient = nul
       await rateLimited(`admin-auth:${ip}`, 10, ADMIN_AUTH_WINDOW_MS);
       res.writeHead(404); res.end(); return;
     }
+    if (path.startsWith('/api/admin/vaisha-voice/')) return handleVaishaVoiceAccess({path,method,data:d,res,ip,admin:true});
     if (path === '/api/admin/allocate-number') {
       res.setHeader('Cache-Control','no-store');
       if (typeof d.privateNumber !== 'string' || !/^[2-9][0-9]{5,9}$/.test(d.privateNumber)) return resErr(res,'Enter 6–10 digits, starting with 2–9.',400);
@@ -7608,6 +7613,7 @@ function handleRealtimeEvent(event) {
 srv.on('upgrade', (req, socket, head) => {
   let u;
   try { u = new URL(req.url, 'http://x'); } catch (e) { socket.destroy(); return; }
+  if (u.pathname === '/ws/vaisha-voice') { handleVaishaVoice.upgrade(req,socket,head); return; }
   if (u.pathname === '/ws/inbox') {
     inboxWss.handleUpgrade(req, socket, head, (ws) => inboxWss.emit('connection', ws, req));
     return;

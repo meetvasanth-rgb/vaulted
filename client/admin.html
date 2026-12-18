@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>Vaultlix Operations</title>
   <link rel="icon" href="/icons/favicon-32.png">
-  <link rel="stylesheet" href="/admin.css">
+  <link rel="stylesheet" href="/admin.css?v=2">
 </head>
 <body>
   <main class="shell">
@@ -58,6 +58,18 @@
         <p id="allocate-status" role="status"></p>
         <div id="allocate-result" hidden><label for="allocate-link">Private claim link</label><input id="allocate-link" type="text" readonly style="width:100%;box-sizing:border-box"><canvas id="allocate-qr" aria-label="Private number claim QR code" role="img" style="display:block;max-width:100%;margin:16px 0"></canvas><button id="allocate-save-qr" type="button">Save QR code</button><button id="allocate-copy" type="button">Copy claim link</button><p class="micro">Share privately with your friend. Anyone holding this link or QR code can claim the number. Your friend chooses their own password and recovery details. Copy the link now; it is not shown again after sign-out or refresh.</p></div>
       </section>
+      <section class="panel voice-invites-panel" aria-labelledby="voice-invites-heading">
+        <div class="panel-head"><div><p class="eyebrow">Selected users</p><h2 id="voice-invites-heading">Vaisha voice invitations</h2><p class="panel-copy">One code enables live voice for one Vaultlix account until you revoke access. Unused codes expire. Text chat and voice-message input stay available to everyone.</p></div><button type="button" id="voice-invites-refresh">Refresh</button></div>
+        <form id="voice-invite-form" class="announcement-fields">
+          <label>Vaultlix number (optional)<input id="voice-invite-number" inputmode="numeric" maxlength="14" placeholder="Leave blank to invite any one account"><small>Bind the code to this account to prevent someone else redeeming it.</small></label>
+          <label>Unused code expires in<select id="voice-invite-expiry"><option value="24">24 hours</option><option value="168" selected>7 days</option><option value="720">30 days</option></select></label>
+          <button type="submit" id="voice-invite-create">Create one-time code</button>
+        </form>
+        <div id="voice-invite-result" hidden><label>Copy now — this code cannot be shown again<input id="voice-invite-code" readonly autocomplete="off" aria-label="Generated invitation code"></label><button type="button" id="voice-invite-copy">Copy code</button></div>
+        <p id="voice-invite-status" role="status"></p>
+        <ul id="voice-invites-list" aria-label="Recent voice invitations"></ul>
+      </section>
+
       <section class="panel announcement-panel" aria-labelledby="announcement-title-heading">
         <div class="panel-head"><div><p class="eyebrow">Vaultlix Updates</p><h2 id="announcement-title-heading">Compose and publish</h2><p class="panel-copy">Publish an ephemeral update inside the inbox and alert opted-in devices. Add an image or short video, choose whether it opens once, and set when it expires.</p></div><span class="health-pill">Inbox + push</span></div>
         <form id="announcement-form" class="announcement-form">
@@ -142,6 +154,6 @@
     </section>
   </main>
   <script src="/vendor/claim-qrcode.js" defer></script>
-  <script src="/admin.js" defer></script>
+  <script src="/admin.js?v=2" defer></script>
 </body>
 </html>

@@ -6,6 +6,7 @@
   let bridge, owner = null, turns = [], controller = null, configured = false;
   let pendingAttachment = null, attachmentVersion = 0, readingAttachment = false, voiceActive = false, voiceModulePromise = null, dictationActive = false, dictationPhase = null, dictationModulePromise = null;
   let historyLoaded = false;
+  let voiceAccessController = null, voiceStartPending = false, voiceFlow = 0;
   let generation = 0, statusController = null, paintQueued = false;
   const identity = () => bridge?.getAccount?.();
   const usable = () => {
@@ -23,7 +24,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=15';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=16';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -32,18 +33,27 @@
     panel.innerHTML = `<header class="vaisha-head">
       <button type="button" data-action="close" aria-label="Back to chats">‹</button>
       <span class="vaisha-avatar" aria-hidden="true"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M29 7H11a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h3v5l7-5h8a6 6 0 0 0 6-6V13a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 11c1.3 4.8 3.2 6.7 8 8-4.8 1.3-6.7 3.2-8 8-1.3-4.8-3.2-6.7-8-8 4.8-1.3 6.7-3.2 8-8Z" fill="currentColor"/></svg></span>
-      <div class="vaisha-heading"><h1>Vaisha AI</h1><span>AI assistant · Powered by OpenAI</span></div>
+      <div class="vaisha-heading"><h1>Vaisha AI</h1><span>Text by OpenAI · Voice by ElevenLabs & Claude</span></div>
       <button type="button" data-action="info" aria-label="About Vaisha" aria-expanded="false">ⓘ</button>
       <button type="button" data-action="new" class="vaisha-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14v6Z"/></svg><span>New chat</span></button>
       <button type="button" data-action="voice" class="vaisha-live-trigger" aria-label="Start live voice with Vaisha" title="Live voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6M8 5v14M12 3v18M16 7v10M20 9v6"/></svg></button>
     </header>
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
       <p>Vaisha can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
-      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Live voice streams microphone audio to OpenAI while connected and does not receive your text history or files. Live voice is not recorded or saved by Vaultlix. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. Vaisha cannot read your private chats, hidden chats or contacts.</p>
+      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Live voice uses ElevenLabs with Claude for replies. Microphone audio and the spoken conversation are processed by ElevenLabs and its AI providers while connected. Live voice does not receive your text history or files. Live voice is not recorded or saved by Vaultlix. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. ElevenLabs and its AI providers process voice under their own privacy policies. Vaisha cannot read your private chats, hidden chats or contacts.</p>
       <p>Vaultlix does not save these AI messages to your account. Your latest 30 exchanges are saved encrypted on this device so you can return to them. App Lock hides the conversation. New chat, sign-out or Emergency Exit clears this local history. Clearing here does not delete any records OpenAI may retain under its policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
+      <a href="https://elevenlabs.io/privacy-policy" target="_blank" rel="noopener noreferrer">ElevenLabs privacy policy</a>
     </div>
     <div class="vaisha-status" role="status"></div>
+    <form class="vaisha-voice-invite" hidden aria-label="Enable live voice">
+      <strong>Live voice is invite-only</strong>
+      <p>Enter the one-time code shared with you to enable voice for this Vaultlix account.</p>
+      <label for="vaisha-voice-code">Invitation code</label>
+      <input id="vaisha-voice-code" maxlength="64" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="VAISHA-XXXX-XXXX-XXXX-XXXX">
+      <div><button type="submit">Enable voice</button><button type="button" data-action="voice-invite-cancel">Cancel</button></div>
+      <p class="vaisha-voice-invite-status" role="status"></p>
+    </form>
     <div class="vaisha-messages" aria-label="AI conversation" tabindex="0"></div>
     <div class="vaisha-attachment-preview" hidden></div>
     <div class="vaisha-voice-bar" hidden><span class="vaisha-voice-status" role="status"></span><button type="button" data-action="voice-resume">Resume audio</button><button type="button" data-action="voice-mute" aria-pressed="false">Mute</button><button type="button" data-action="voice-end">End</button></div>
@@ -67,11 +77,12 @@
     </form>
     <footer class="vaisha-footer">AI can make mistakes. Check important information.</footer>`;
     list = panel.querySelector('.vaisha-messages');
-    composer = panel.querySelector('form'); input = panel.querySelector('textarea');
+    composer = panel.querySelector('.vaisha-composer'); input = panel.querySelector('textarea');
     send = composer.querySelector('[type="submit"]'); stop = panel.querySelector('[data-action="stop"]');
     errorBox = panel.querySelector('.vaisha-error');
     infoBox = panel.querySelector('.vaisha-info'); statusLine = panel.querySelector('.vaisha-status');
     panel.querySelector('#vaisha-file').addEventListener('change', event => selectAttachment(event.target.files[0]));
+    panel.querySelector('.vaisha-voice-invite').addEventListener('submit', event => {event.preventDefault();void redeemVoiceCode();});
     composer.addEventListener('submit', event => { event.preventDefault(); submit(); });
     input.addEventListener('focus', () => { panel._updateViewport(); scrollToLatest(); });
     input.addEventListener('input', () => {
@@ -86,6 +97,7 @@
       if (action === 'attach' && usable() && configured && !controller && !voiceActive) panel.querySelector('#vaisha-file').click();
       if (action === 'remove-attachment') clearAttachment();
       if (action === 'voice') void startVoice();
+      if (action === 'voice-invite-cancel') clearVoiceInvite();
       if (action === 'dictation') void startDictation();
       if (action === 'dictation-stop') void window.VaultlixVaishaDictation?.stop();
       if (action === 'dictation-send') void window.VaultlixVaishaDictation?.send();
@@ -99,7 +111,7 @@
       }
       if (action === 'close') close();
       if (action === 'new' && (!turns.length || confirm('Clear this Vaisha conversation and start a new chat?'))) {
-        window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); clearAttachment(); cancelReply(); turns = []; bridge?.clearHistory?.(); errorBox.hidden = true; render();
+        clearVoiceInvite(); window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); clearAttachment(); cancelReply(); turns = []; bridge?.clearHistory?.(); errorBox.hidden = true; render();
       }
       if (action === 'stop') { cancelReply(); render(); }
       if (action === 'info') {
@@ -111,7 +123,7 @@
     panel.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); close(); }
       if (event.key !== 'Tab') return;
-      const focusable = [...panel.querySelectorAll('button,textarea,a,[tabindex="0"]')]
+      const focusable = [...panel.querySelectorAll('button,input,textarea,a,[tabindex="0"]')]
         .filter(node => !node.disabled && node.getClientRects().length);
       const first = focusable[0], last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
@@ -119,7 +131,7 @@
     });
     document.body.appendChild(panel);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); cancelReply(); if (panel && !panel.hidden) render(); }
+      if (document.hidden) { clearVoiceInvite(); window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); cancelReply(); if (panel && !panel.hidden) render(); }
     });
     const viewport = () => {
       if (!panel || panel.hidden) return;
@@ -204,13 +216,61 @@
     }catch(error){if(usable())showError(error.message||'Voice input could not start.');}
   }
 
+  function clearVoiceInvite() {
+    voiceFlow++;voiceAccessController?.abort(); voiceAccessController=null; voiceStartPending=false;
+    if(!panel)return;
+    panel.querySelector('.vaisha-voice-invite').hidden=true;
+    panel.querySelector('#vaisha-voice-code').value='';
+    panel.querySelector('.vaisha-voice-invite-status').textContent='';
+    panel.querySelector('.vaisha-voice-invite [type="submit"]').disabled=false;
+    updateControls();
+  }
+  async function requestVoiceAccess(path, code) {
+    voiceAccessController?.abort();
+    const request=voiceAccessController=new AbortController(), account=identity();
+    const timer=setTimeout(()=>request.abort(),10000);
+    try {
+      const response=await fetch('/api/vaisha/voice/'+path,{method:'POST',cache:'no-store',credentials:'same-origin',signal:request.signal,
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:account.accountId,sessionToken:account.sessionToken,...(code?{code}:{})})});
+      const data=await response.json();
+      if(!usable()||voiceAccessController!==request||identity()?.accountId!==account.accountId)return null;
+      if(!response.ok)throw new Error(data.error||'Voice access could not be checked.');
+      return data;
+    } catch(error) {
+      if(voiceAccessController!==request||!usable())return null;
+      throw new Error(error.name==='AbortError'?'Voice access could not connect. Please try again.':error.message);
+    } finally {clearTimeout(timer);if(voiceAccessController===request)voiceAccessController=null;}
+  }
+  async function redeemVoiceCode() {
+    if(!usable()||voiceStartPending)return;
+    const form=panel.querySelector('.vaisha-voice-invite'), field=panel.querySelector('#vaisha-voice-code');
+    const status=form.querySelector('.vaisha-voice-invite-status'), code=field.value.trim();
+    if(!code){status.textContent='Enter your invitation code.';field.focus();return;}
+    const flow=++voiceFlow;voiceStartPending=true;form.querySelector('[type="submit"]').disabled=true;status.textContent='Checking your code…';updateControls();
+    try {
+      const data=await requestVoiceAccess('redeem',code);
+      if(!data)return;
+      clearVoiceInvite();statusLine.textContent='Voice enabled. Tap live voice to begin.';
+    } catch(error){if(usable())status.textContent=error.message;}
+    finally {if(usable()&&flow===voiceFlow){voiceStartPending=false;form.querySelector('[type="submit"]').disabled=false;updateControls();}}
+  }
+
   async function startVoice() {
-    if(!usable()||!configured||controller||voiceActive||dictationActive)return;
+    if(!usable()||!configured||controller||voiceActive||dictationActive||voiceStartPending)return;
     if(bridge?.hasActiveCall?.()){showError('End your current call before starting Vaisha voice.');return;}
     if(pendingAttachment){showError('Send or remove the attachment before starting live voice.');return;}
+    const flow=++voiceFlow;voiceStartPending=true;updateControls();
     try {
-      if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=1';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
-      await voiceModulePromise;if(!usable())return;
+      const access=await requestVoiceAccess('access');
+      if(!access)return;
+      if(!access.configured)throw new Error('Vaisha voice is temporarily unavailable.');
+      if(!access.allowed){
+        panel.querySelector('.vaisha-voice-invite').hidden=false;
+        panel.querySelector('#vaisha-voice-code').focus();return;
+      }
+      panel.querySelector('.vaisha-voice-invite').hidden=true;
+      if(!voiceModulePromise)voiceModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vaisha-voice.js?v=2';script.onload=resolve;script.onerror=()=>{voiceModulePromise=null;script.remove();reject(new Error('Voice could not load. Please try again.'));};document.head.appendChild(script);});
+      await voiceModulePromise;if(!usable()||flow!==voiceFlow||!voiceStartPending||document.hidden)return;
       const account=identity();
       await window.VaultlixVaishaVoice.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
         voiceActive=state.active;
@@ -221,6 +281,7 @@
         updateControls();
       }});
     }catch(error){if(usable())showError(error.message||'Voice could not start.');}
+    finally {if(flow===voiceFlow){voiceStartPending=false;if(panel)updateControls();}}
   }
 
   function setInfoOpen(open) {
@@ -229,16 +290,16 @@
   }
 
   function updateControls() {
-    input.disabled = !configured || !!controller || voiceActive || dictationActive;
-    panel.querySelector('[data-action="attach"]').disabled = !configured || !!controller || voiceActive || dictationActive || readingAttachment;
-    panel.querySelector('[data-action="voice"]').disabled = !configured || !!controller || voiceActive || dictationActive || readingAttachment || !!pendingAttachment;
-    panel.querySelector('[data-action="dictation"]').disabled = !configured || !!controller || voiceActive || dictationActive || readingAttachment || !!pendingAttachment;
-    panel.querySelectorAll('[data-action="starter"]').forEach(button => button.disabled = !configured || !!controller || voiceActive || dictationActive);
+    input.disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive;
+    panel.querySelector('[data-action="attach"]').disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive || readingAttachment;
+    panel.querySelector('[data-action="voice"]').disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive || readingAttachment || !!pendingAttachment;
+    panel.querySelector('[data-action="dictation"]').disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive || readingAttachment || !!pendingAttachment;
+    panel.querySelectorAll('[data-action="starter"]').forEach(button => button.disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive);
     const hasMessage = !!input.value.trim() || !!pendingAttachment;
     send.hidden = !!controller || !hasMessage || voiceActive || dictationActive;
     panel.querySelector('[data-action="dictation"]').hidden = !!controller || hasMessage || voiceActive || dictationActive;
     stop.hidden = !controller;
-    send.disabled = !usable() || !configured || (!input.value.trim() && !pendingAttachment) || !!controller || readingAttachment || voiceActive || dictationActive;
+    send.disabled = voiceStartPending || !usable() || !configured || (!input.value.trim() && !pendingAttachment) || !!controller || readingAttachment || voiceActive || dictationActive;
   }
 
   function safeLink(url, label) {
@@ -455,7 +516,7 @@
   }
 
   async function submit() {
-    if (!usable() || controller || !configured || readingAttachment || voiceActive || dictationActive) return;
+    if (!usable() || controller || !configured || readingAttachment || voiceActive || dictationActive || voiceStartPending) return;
     const attachment = pendingAttachment;
     const text = input.value.trim() || (attachment ? (attachment.mime === 'application/pdf' ? 'Summarise this PDF.' : 'Describe this image.') : '');
     if (!text || text.length > MAX_USER_CHARS) return;
@@ -560,7 +621,7 @@
     if (!account || options.isLocked()) return;
     if (owner !== account.accountId) reset();
     bridge = options; owner = account.accountId;
-    setup();
+    setup();clearVoiceInvite();
     panel.hidden = false; panel._updateViewport();
     panel._background = document.querySelector('.screen.active');
     if (panel._background) panel._background.inert = true;
@@ -594,6 +655,7 @@
   }
 
   function close() {
+    clearVoiceInvite();
     window.VaultlixVaishaDictation?.cancel(); window.VaultlixVaishaVoice?.end(); clearAttachment();
     cancelReply(); statusController?.abort(); statusController = null;
     if (panel) { input.value = ''; input.blur(); panel.hidden = true; }

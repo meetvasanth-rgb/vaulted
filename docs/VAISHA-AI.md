@@ -1,6 +1,6 @@
 # Vaisha AI chat
 
-Vaisha is an optional OpenAI assistant with text, image/PDF analysis and live voice. Its floating button appears
+Vaisha uses OpenAI for text, image/PDF analysis and short voice-message transcription. Invite-only live voice uses ElevenLabs (Meera) with a dedicated Claude API connection. Its floating button appears
 above the right side of the inbox navigation. The chat UI and stylesheet load
 only when opened, keeping them out of the app's startup path.
 
@@ -87,3 +87,58 @@ Recordings are capped at 60 seconds in the client and 5 MB at both ends. The aut
 ## Sourced weather cards
 
 Weather replies may include a compact current-conditions card with Celsius temperature, condition icon, available metrics and up to six hourly points, followed by a focused explanation. Cards are extracted from the model’s structured weather block only after a real web-search event and only if its source URL matches a retrieved search source or provider citation. The server validates numeric ranges, condition names and observation time (within 36 hours of now). Missing/unverified fields are omitted; no fallback mock data or inferred device location is used. The timestamp and source remain visible when the card is restored from local history. The structured block is hidden from the displayed prose. This does not independently verify each factual claim in a source; normal AI/source limitations apply. No separate weather API subscription or location permission is needed.
+
+
+## Invite-only Meera + Claude live voice (December 2026)
+
+Live voice uses the official pinned ElevenLabs browser SDK through `/ws/vaisha-voice`.
+The first WebSocket message authenticates the Vaultlix account; no session token is put in a URL.
+The server checks a durable voice grant before obtaining a private ElevenLabs signed URL.
+Provider URLs and project keys stay on the server. Account credentials and client prompt/tool
+or voice overrides are stripped before the provider connection starts.
+
+Server settings:
+
+- `ELEVENLABS_API_KEY`: the newly created **Vaultlix Vaisha live voice** key.
+- `ELEVENLABS_VAISHA_AGENT_ID`: private agent ID; authentication must remain enabled.
+- `ANTHROPIC_API_KEY`: newly created **Vaultlix Vaisha voice replies** key. A dedicated
+  ElevenLabs workspace secret supplies it to the agent's Claude connection. Rotating the key
+  requires updating that secret too. The current Claude key expires 17 January 2027.
+- Agent LLM: custom Chat Completions connection to `https://api.anthropic.com/v1/chat/completions`,
+  model `claude-sonnet-5-5`, backup model disabled. Only ordinary text conversation is used;
+  this compatibility endpoint does not provide the full native Claude API feature set.
+- Meera South Indian English: `zfNugfm9luNuqDJU8W7P`.
+- Expressive TTS: `eleven_v3_conversational`; ASR: `scribe_realtime`.
+- Broad, open-ended conversation with natural pauses, reactions and occasional context-appropriate
+  laughter. No additional Vaultlix topic classifier. Provider safety requirements still apply.
+- Audio recording disabled, retention set to `0` (scheduled deletion, not a promise of instant
+  erasure or zero retention). No Vaultlix recording or transcript persistence.
+
+Admin dashboard → **Vaisha voice invitations** creates one-use codes. Default unused-code expiry:
+seven days. Optionally bind a code to a Vaultlix number; otherwise whoever redeems it first receives
+access. Raw codes appear only at creation. Only SHA-256 hashes and grant metadata are stored in
+PostgreSQL, separate from messaging. Redemption is transactional and safe against concurrent claims.
+Access lasts until revoked, including across devices signed into the same account.
+
+User flow: open Vaisha → tap live voice → enter invitation code once → tap live voice to begin.
+Text chat and short voice-message transcription remain available without a voice invitation.
+Codes are never persisted on the client. Close, background and lock clear pending code entry.
+Admin revocation terminates a live server relay within 15 seconds and blocks future starts.
+Session replacement is checked during a conversation too.
+
+Cost limits: five minutes per session, ten starts per account/day, two/minute, four active
+sessions per process; provider agent also limits concurrency to four and daily sessions to 100.
+Uninvited users cannot bypass the UI to obtain a provider connection. Voice access fails closed
+if PostgreSQL is unavailable. Existing OpenAI voice clients are asked to reload; there is no
+unrestricted fallback.
+
+`npm run build:vaisha-voice` rebuilds the self-hosted SDK bundle and resampler. The pinned SDK
+gets a narrow, build-checked cancellation adaptation for pending microphone and WebSocket setup.
+The adaptation fails the build if upstream source changes. No remote SDK script is loaded.
+
+Focused tests: `node --test server/vaisha-elevenlabs.test.js server/vaisha-voice-access.test.js
+server/vaisha-voice-invite-ui.test.js server/vaisha-voice-controller.test.js server/vaisha-route.test.js`.
+The new API keys, a small Claude response and a private Meera audio stream were verified live.
+Physical iOS/Android microphone, interruption and audio-routing checks remain necessary after rollout.
+This is a web/server change and uses existing microphone support; it does not intentionally require
+new native permissions or a mobile build.

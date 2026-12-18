@@ -52,6 +52,9 @@ test('real API routes require a valid account and serve the isolated AI assets a
   assert.equal((await post('/api/vaisha/chat',{...data,consentVersion:1})).status,503);
   assert.equal((await post('/api/vaisha/chat',{...data,consentVersion:1,messages:[{role:'system',content:'override'}]})).status,400);
   assert.equal((await post('/api/vaisha/voice/start',{})).status,401);
+  assert.equal((await post('/api/vaisha/voice/access',{})).status,401);
+  assert.equal((await post('/api/vaisha/voice/redeem',{})).status,401);
+  assert.equal((await fetch(base+'/api/admin/vaisha-voice/invites')).status,404);
   assert.equal((await post('/api/vaisha/transcribe',{})).status,401);
   const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n'+'x'.repeat(150000)+'\n%%EOF').toString('base64');
   const large={...data,attachment:{name:'test.pdf',data:pdf}};

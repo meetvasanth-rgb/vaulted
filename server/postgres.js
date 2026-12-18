@@ -2,6 +2,7 @@
 
 const { Pool } = require('pg');
 const crypto = require('crypto');
+const { VOICE_ACCESS_SCHEMA } = require('./vaisha-voice-access');
 
 // PostgreSQL contains ciphertext, hashes, delivery state, deletion
 // tombstones, and the intentionally public account identity fields (display
@@ -54,6 +55,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   created_at bigint NOT NULL,
   updated_at bigint NOT NULL
 );
+
+${VOICE_ACCESS_SCHEMA}
 
 -- Keep a short encrypted revision trail. The server still cannot read these
 -- bundles; authenticated clients use an older opaque copy only when its room
