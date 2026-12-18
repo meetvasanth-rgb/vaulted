@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http'),{EventEmitter,once}=require('node:events');
 const {WebSocket}=require('ws'),{createElevenLabsVoice}=require('./vaisha-elevenlabs');
 const accountId='a'.repeat(64);
-const configuration={platform_settings:{auth:{enable_auth:true},privacy:{record_voice:false,retention_days:0}},conversation_config:{agent:{prompt:{llm:'claude-sonnet-5-5',temperature:1}}}};
+const configuration={platform_settings:{auth:{enable_auth:true},privacy:{record_voice:false,retention_days:0}},conversation_config:{tts:{model_id:'eleven_v4_turbo',expressive_mode:true},agent:{prompt:{llm:'claude-sonnet-5-5',temperature:1}}}};
 async function harness(t,options={}){
  const calls=[],providers=[];
  class Provider extends EventEmitter{
@@ -66,7 +66,7 @@ test('voice fails closed for an external LLM or an unexpected managed model',asy
 });
 
 test('Nilan maps to its configured voice and unknown voice choices never reach the provider',async t=>{
- const h=await harness(t,{nilanVoiceId:'nilan-configured-id',nilanAgentId:'private-nilan-agent',fetchImpl:async(url)=>({ok:true,json:async()=>url.includes('/agents/')?{...configuration,conversation_config:{agent:{prompt:{llm:'claude-sonnet-5-5'}}}}:{signed_url:'wss://api.elevenlabs.io/v1/convai/conversation?conversation_signature=provider-secret'}})});const {ws}=await h.connect({vaultlix_voice:'nilan'});await tick();
+ const h=await harness(t,{nilanVoiceId:'nilan-configured-id',nilanAgentId:'private-nilan-agent',fetchImpl:async(url)=>({ok:true,json:async()=>url.includes('/agents/')?{...configuration,conversation_config:{tts:{model_id:'eleven_v4_turbo',expressive_mode:true},agent:{prompt:{llm:'claude-sonnet-5-5'}}}}:{signed_url:'wss://api.elevenlabs.io/v1/convai/conversation?conversation_signature=provider-secret'}})});const {ws}=await h.connect({vaultlix_voice:'nilan'});await tick();
  assert.deepEqual(h.providers[0].sent[0].conversation_config_override,{tts:{voice_id:'nilan-configured-id'}});ws.close();
  for(const choice of ['other-id','__proto__',{},null]){
   if(choice===null)continue;
@@ -82,11 +82,13 @@ test('Mira replaces the female voice for both existing clients and the legacy me
  }
 });
 
-test('only authenticated invited Mira routes to Sarvam; Nilan stays on ElevenLabs',async t=>{
- const used=[];
- class Sarvam extends EventEmitter{constructor(config){super();this.readyState=1;this.bufferedAmount=0;used.push(config);setImmediate(()=>this.emit('open'));}send(){this.emit('message',JSON.stringify({type:'conversation_initiation_metadata',conversation_initiation_metadata_event:{}}));}terminate(){this.readyState=3;}}
- const options={sarvamApiKey:'sarvam-key',sarvamVoiceId:'mira-clone',claudeKey:'claude-key',SarvamImpl:Sarvam};
- const denied=await harness(t,{...options,authorize:async()=>false});const d=await denied.connect();await once(d.ws,'close');assert.equal(used.length,0);
- const h=await harness(t,options);const {ws,events}=await h.connect();await tick();assert.equal(used.length,1);assert.equal(h.calls.length,0);assert.equal(events[0].type,'conversation_initiation_metadata');assert.ok(!JSON.stringify(events).includes('key'));ws.close();
- const n=await harness(t,{...options,nilanVoiceId:'nilan-id',nilanAgentId:'nilan-agent'});const nilan=await n.connect({vaultlix_voice:'nilan'});await tick();assert.equal(used.length,1);assert.equal(n.providers.length,1);nilan.ws.close();
+test('both voices use ElevenLabs even when legacy Sarvam credentials are present',async t=>{
+ let sarvamStarts=0;class Sarvam{constructor(){sarvamStarts++;}}
+ const options={sarvamApiKey:'legacy-key',sarvamVoiceId:'legacy-clone',claudeKey:'legacy-claude',SarvamImpl:Sarvam,nilanVoiceId:'nilan-clone',nilanAgentId:'nilan-agent'};
+ for(const voice of ['meera','nilan']){const h=await harness(t,options);const {ws}=await h.connect({vaultlix_voice:voice});await tick();assert.equal(h.providers.length,1);assert.equal(h.calls.length,2);assert.equal(sarvamStarts,0);ws.close();}
+});
+test('both voices require v4 Turbo with expressive mode enabled',async t=>{
+ for(const voice of ['meera','nilan'])for(const tts of [{model_id:'eleven_v3_conversational',expressive_mode:true},{model_id:'eleven_v4_turbo',expressive_mode:false}]){
+ const config=structuredClone(configuration);config.conversation_config.tts=tts;const h=await harness(t,{nilanVoiceId:'nilan-clone',nilanAgentId:'nilan-agent',fetchImpl:async()=>({ok:true,json:async()=>config})});const {ws}=await h.connect({vaultlix_voice:voice});await once(ws,'close');assert.equal(h.providers.length,0);
+ }
 });

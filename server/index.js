@@ -63,7 +63,7 @@ const handleVaisha = createVaishaHandler({
   rateLimited,
 });
 const handleVaishaDictation = createVaishaDictationHandler({apiKey:OPENAI_API_KEY,authenticate:authenticateAccountSession,rateLimited,model:process.env.OPENAI_VAISHA_TRANSCRIBE_MODEL || 'gpt-transcribe'});
-const handleVaishaVoice = createElevenLabsVoice({sarvamApiKey:process.env.SARVAM_API_KEY || '',sarvamVoiceId:process.env.SARVAM_MIRA_VOICE_ID || '',claudeKey:process.env.ANTHROPIC_API_KEY || '',getClientIp:clientIp,apiKey:process.env.ELEVENLABS_API_KEY || '',agentId:process.env.ELEVENLABS_VAISHA_AGENT_ID || '',
+const handleVaishaVoice = createElevenLabsVoice({getClientIp:clientIp,apiKey:process.env.ELEVENLABS_API_KEY || '',agentId:process.env.ELEVENLABS_VAISHA_AGENT_ID || '',
   miraVoiceId:process.env.ELEVENLABS_MIRA_VOICE_ID || undefined,nilanVoiceId:process.env.ELEVENLABS_NILAN_VOICE_ID || '',nilanAgentId:process.env.ELEVENLABS_NILAN_AGENT_ID || '',authorize:accountId=>vaishaVoiceAccessStore.hasAccess(accountId),authenticate:authenticateAccountSession,rateLimited});
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '';
 if (ADMIN_KEY && ADMIN_KEY.length < 32) console.warn('ADMIN_KEY is shorter than 32 characters — replace it with a stronger key.');

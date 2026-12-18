@@ -1,10 +1,9 @@
 'use strict';
 const {WebSocket,WebSocketServer}=require('ws');
-const {SarvamConversation}=require('./vaisha-sarvam');
 const BASE='https://api.elevenlabs.io/v1/convai';
 const MAX_BUFFER=512*1024;
 const PUBLIC_EVENTS=new Set(['conversation_initiation_metadata','audio','interruption','agent_response','agent_response_correction','user_transcript','agent_response_complete']);
-function createElevenLabsVoice({apiKey,agentId,sarvamApiKey,sarvamVoiceId,claudeKey,SarvamImpl=SarvamConversation,miraVoiceId='zfNugfm9luNuqDJU8W7P',nilanVoiceId,nilanAgentId,authenticate,authorize,rateLimited,fetchImpl=fetch,WebSocketImpl=WebSocket,accessCheckIntervalMs=15000,authTimeoutMs=5000,maxConcurrent=4,getClientIp=req=>req.socket.remoteAddress||'unknown'}){
+function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P',nilanVoiceId,nilanAgentId,authenticate,authorize,rateLimited,fetchImpl=fetch,WebSocketImpl=WebSocket,accessCheckIntervalMs=15000,authTimeoutMs=5000,maxConcurrent=4,getClientIp=req=>req.socket.remoteAddress||'unknown'}){
   const wss=new WebSocketServer({noServer:true,maxPayload:64*1024,perMessageDeflate:false});
   const active=new Set();
   const voices=Object.freeze({meera:miraVoiceId,nilan:nilanVoiceId});
@@ -59,12 +58,6 @@ function createElevenLabsVoice({apiKey,agentId,sarvamApiKey,sarvamVoiceId,claude
           client.voiceOwner=accountId;active.add(client);
           if(await rateLimited(`vaisha-voice-ip:${ip}`,20,3600000))return stop('Voice limit reached. Please try again later.');
           if(ended)return;
-          const useSarvam=choice==='meera'&&!!sarvamApiKey&&!!sarvamVoiceId&&!!claudeKey;
-          if(useSarvam){
-            if(!authenticate(accountId,sessionToken)||!await authorize(accountId))return stop('Voice access was revoked.');
-            if(ended)return;
-            upstream=new SarvamImpl({apiKey:sarvamApiKey,voiceId:sarvamVoiceId,claudeKey,fetchImpl});
-          }else{
           const headers={'xi-api-key':apiKey};
           const configResponse=await fetchImpl(`${BASE}/agents/${encodeURIComponent(selectedAgentId)}`,{headers,signal:controller.signal});
           if(!configResponse.ok)return stop('Nexa voice setup is unavailable.');
@@ -74,7 +67,8 @@ function createElevenLabsVoice({apiKey,agentId,sarvamApiKey,sarvamVoiceId,claude
           const prompt=conversation?.agent?.prompt;
           // Both voices use the same managed Claude model; no external-LLM fallback.
           const claude=prompt?.llm==='claude-sonnet-5-5'&&!prompt.custom_llm;
-          if(settings?.auth?.enable_auth!==true||settings?.privacy?.record_voice!==false||settings?.privacy?.retention_days!==0||!claude)return stop('Nexa voice setup needs attention.');
+          const expressive=conversation?.tts?.model_id==='eleven_v4_turbo'&&conversation.tts.expressive_mode===true;
+          if(settings?.auth?.enable_auth!==true||settings?.privacy?.record_voice!==false||settings?.privacy?.retention_days!==0||!claude||!expressive)return stop('Nexa voice setup needs attention.');
           const response=await fetchImpl(`${BASE}/conversation/get-signed-url?agent_id=${encodeURIComponent(selectedAgentId)}&include_conversation_id=true`,{headers,signal:controller.signal});
           if(!response.ok)return stop('Nexa voice could not connect. Please try again.');
           const data=await response.json();const url=new URL(data.signed_url);
@@ -82,7 +76,6 @@ function createElevenLabsVoice({apiKey,agentId,sarvamApiKey,sarvamVoiceId,claude
           if(ended||!authenticate(accountId,sessionToken)||!await authorize(accountId))return stop('Voice access was revoked.');
           if(ended)return;
           upstream=new WebSocketImpl(url.href,{maxPayload:256*1024,perMessageDeflate:false,handshakeTimeout:10000});
-          }
           phase='connecting';
           upstream.on('error',()=>stop('Nexa voice was interrupted. Please try again.'));
           upstream.on('close',code=>stop(code===1000?'Voice ended.':'Nexa could not generate a reply. Please try again.'));
