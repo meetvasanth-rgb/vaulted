@@ -1,0 +1,6 @@
+{
+  "model_id": "eleven_v4_turbo",
+  "expressive_mode": true,
+  "stability": 0.75,
+  "similarity_boost": 1
+}

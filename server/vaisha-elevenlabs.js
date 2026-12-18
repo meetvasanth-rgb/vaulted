@@ -1,5 +1,6 @@
 'use strict';
 const {WebSocket,WebSocketServer}=require('ws');
+const VOICE_SETTINGS=require('./vaisha-voice-settings.json');
 const BASE='https://api.elevenlabs.io/v1/convai';
 const MAX_BUFFER=512*1024;
 const PUBLIC_EVENTS=new Set(['conversation_initiation_metadata','audio','interruption','agent_response','agent_response_correction','user_transcript','agent_response_complete']);
@@ -67,7 +68,8 @@ function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P
           const prompt=conversation?.agent?.prompt;
           // Both voices use the same managed Claude model; no external-LLM fallback.
           const claude=prompt?.llm==='claude-sonnet-5-5'&&!prompt.custom_llm;
-          const expressive=conversation?.tts?.model_id==='eleven_v4_turbo'&&conversation.tts.expressive_mode===true;
+          // Fail closed if either voice drifts from the settings approved in the audition.
+          const expressive=Object.entries(VOICE_SETTINGS).every(([key,value])=>conversation?.tts?.[key]===value);
           if(settings?.auth?.enable_auth!==true||settings?.privacy?.record_voice!==false||settings?.privacy?.retention_days!==0||!claude||!expressive)return stop('Nexa voice setup needs attention.');
           const response=await fetchImpl(`${BASE}/conversation/get-signed-url?agent_id=${encodeURIComponent(selectedAgentId)}&include_conversation_id=true`,{headers,signal:controller.signal});
           if(!response.ok)return stop('Nexa voice could not connect. Please try again.');
