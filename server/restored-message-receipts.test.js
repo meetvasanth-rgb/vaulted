@@ -24,7 +24,7 @@ function fixture() {
     },
     setTimeout:()=>1,
   });
-  for(const name of ['handleReadReceipts','restoreOwnTicks','applyRestoredHistory']) vm.runInContext(extract(name),context);
+  for(const name of ['callHistoryFamily','mergeCallHistoryTimer','mergeCallHistoryRecord','reconcileKnownCallHistoryEnvelope','handleReadReceipts','restoreOwnTicks','applyRestoredHistory']) vm.runInContext(extract(name),context);
   const room={code:'r',token:'me',messages:[],seenMsgIds:new Set(),deleteLedger:new Map(),msgTimers:new Map(),
     readConfirmIds:[],lastSeq:99,lastReceiptSeq:99,lastReadReceiptSeq:99};
   return {context,room,paints,timers,cached};

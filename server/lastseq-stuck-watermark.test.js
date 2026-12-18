@@ -27,7 +27,7 @@ test('lastSeq advances for every server message before the seenMsgIds dedupe ski
   for (const name of ['doPoll', 'applyRestoredHistory']) {
     const body = functionSource(name);
     const lastSeqIndex = body.indexOf('room.lastSeq = msg.seq');
-    const seenSkipIndex = body.indexOf('if (room.seenMsgIds.has(msg.id)) continue;');
+    const seenSkipIndex = body.search(/if \(room\.seenMsgIds\.has\(msg\.id\)\)\s*(?:\{[\s\S]*?)?continue;/);
     assert.notEqual(lastSeqIndex, -1, `${name} should advance room.lastSeq`);
     assert.notEqual(seenSkipIndex, -1, `${name} should dedupe via seenMsgIds`);
     assert.ok(lastSeqIndex < seenSkipIndex,

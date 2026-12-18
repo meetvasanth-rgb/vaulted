@@ -8924,6 +8924,7 @@ async function flushPendingDecrypt(room) {
     if (rec.kind === 'edit') { applyDirectMessageEdit(room, rec); continue; }
     const isPerspectiveCallEvent = rec.kind === 'sys' && !!rec.callEvent;
     room.messages.push(rec);
+    if (rec.kind === 'sys' && callHistoryFamily(rec)) mergeCallHistoryTimer(room, rec, rec);
     if (isRoomVisible(room)) {
       renderMessageRecord(room, rec, true);
     } else if ((!isPerspectiveCallEvent || rec.callEventViewerRole === 'receiver') && !item.readAt) {
@@ -10059,7 +10060,9 @@ function addCallSysMsg(room, text, eventId = null, callEvent = null) {
   const stamped = `${text} · ${formatMsgTime(occurredAt)}`;
   const rec = {
     id: eventId || ('sys-call-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)),
-    kind:'sys', content:stamped, ts:occurredAt, callEvent,
+    kind:'sys', content:stamped, ts:occurredAt, callEvent, isMe:true,
+    deleteTimerSeconds:Math.max(0, Number(room.deleteTimerSeconds) || 0),
+    readAt:null, timerStarted:false, deleteAt:null,
     callEventViewerRole:callEvent?.authorRole || null,
     callWasVideo:!!callEvent?.isVideo,
   };
@@ -20258,8 +20261,8 @@ function confirmRead(room, msgIds) {
   room.lastReadSeq = Math.max(Number(room.lastReadSeq) || 0, Number(room.lastSeq) || 0);
   persistRoomSeq(room);
   for (const id of msgIds) {
-    const rec = room.messages.find(message => message.id === id);
-    if (rec?.deleteTimerSeconds > 0) startReceiveDeleteTimer(room, id, rec.deleteTimerSeconds);
+    const rec = room.messages.find(message => message.id === id || message.callHistoryAliasIds?.includes(id));
+    if (rec?.deleteTimerSeconds > 0) startReceiveDeleteTimer(room, rec.id, rec.deleteTimerSeconds);
   }
 }
 
@@ -20996,7 +20999,8 @@ function callHistoryDeletionKey(rec) {
 
 function callHistoryRecordDeleted(room, rec) {
   if (!room || !rec) return false;
-  if (rec.id && room.deleteLedger.get(rec.id)) return true;
+  const deleteAt = rec.id && Number(room.deleteLedger.get(rec.id));
+  if (deleteAt && deleteAt <= Date.now()) return true;
   const family = callHistoryFamily(rec);
   const occurredAt = Number(rec.ts) || 0;
   if (!family || occurredAt <= 0) return false;
@@ -21066,6 +21070,47 @@ function rememberCallHistoryAlias(record, aliasId) {
   if (!record || typeof aliasId !== 'string' || !aliasId || aliasId === record.id) return;
   if (!Array.isArray(record.callHistoryAliasIds)) record.callHistoryAliasIds = [];
   if (!record.callHistoryAliasIds.includes(aliasId)) record.callHistoryAliasIds.push(aliasId);
+}
+
+// Both endpoints can create the same call card before its encrypted envelope
+// arrives. Deduplication must retain the envelope's expiry/read metadata and
+// acknowledge every backing ID, rather than leaving the visible card untimed.
+function mergeCallHistoryTimer(room, record, incoming) {
+  const seconds = Number(incoming.deleteTimerSeconds);
+  if (Number.isFinite(seconds) && seconds >= 0 &&
+      (!Number.isFinite(record.deleteTimerSeconds) ||
+       (seconds > 0 && (!record.deleteTimerSeconds || seconds < record.deleteTimerSeconds)))) {
+    record.deleteTimerSeconds = seconds;
+  }
+  const readAt = Number(incoming.readAt) || 0;
+  if (readAt > 0) record.readAt = Math.min(Number(record.readAt) || readAt, readAt);
+  if (!(record.deleteTimerSeconds > 0) || !(record.readAt > 0)) return;
+  const deadline = record.readAt + record.deleteTimerSeconds * 1000;
+  if (record.deleteAt && record.deleteAt <= deadline) return;
+  if (record.deleteAt) {
+    clearTimeout(room.msgTimers.get(record.id));
+    room.msgTimers.delete(record.id);
+    record.deleteAt = null;
+  }
+  startDeleteTimer(room, record.id, record.deleteTimerSeconds);
+}
+
+function mergeCallHistoryRecord(room, record, incoming) {
+  mergeCallHistoryTimer(room, record, incoming);
+  if (incoming.isMe === false && incoming.id) {
+    if (!Array.isArray(room.readConfirmIds)) room.readConfirmIds = [];
+    if (!room.readConfirmIds.includes(incoming.id)) room.readConfirmIds.push(incoming.id);
+  }
+}
+
+function reconcileKnownCallHistoryEnvelope(room, message) {
+  const record = room.messages.find(rec => rec.id === message.id || rec.callHistoryAliasIds?.includes(message.id));
+  if (!record || !callHistoryFamily(record)) return false;
+  mergeCallHistoryRecord(room, record, {
+    id:message.id, deleteTimerSeconds:message.deleteTimerSeconds,
+    readAt:message.readAt, isMe:message.from === room.token,
+  });
+  return true;
 }
 
 // New media albums keep every photo/video as its own encrypted attachment.
@@ -25607,11 +25652,13 @@ function handleReadReceipts(room, receipts) {
     // older item no longer held in this device's bounded local history.
     if (seq && deliveredAt && seq > room.lastReceiptSeq) room.lastReceiptSeq = seq;
     if (seq && readAt && seq > room.lastReadReceiptSeq) room.lastReadReceiptSeq = seq;
-    const rec = room.messages.find(m => m.id === msgId);
+    const rec = room.messages.find(m => m.id === msgId || m.callHistoryAliasIds?.includes(msgId));
     if (!rec) continue;
     if (rec.albumGroupId) changedAlbums.add(rec.albumGroupId);
     const previousReceiptState = rec.receiptState;
-    rec.deleteTimerSeconds = deleteTimerSeconds;
+    const callRecord = rec.kind === 'sys' && callHistoryFamily(rec);
+    if (callRecord) mergeCallHistoryTimer(room, rec, { deleteTimerSeconds, readAt });
+    else rec.deleteTimerSeconds = deleteTimerSeconds;
     if (deliveredAt) rec.deliveredAt = deliveredAt;
     if (rec.isMe && (deliveredAt || readAt)) {
       const ticks = {};
@@ -25620,7 +25667,7 @@ function handleReadReceipts(room, receipts) {
       historyStorePatch(room.code, msgId, ticks);
     }
     if (readAt) {
-      rec.readAt = readAt;
+      rec.readAt = callRecord ? Math.min(Number(rec.readAt) || readAt, readAt) : readAt;
       rec.receiptState = 'read';
       if (room.code === activeRoomCode) {
         const el = document.getElementById(`receipt-${msgId}`);
@@ -25628,7 +25675,7 @@ function handleReadReceipts(room, receipts) {
       }
       if (!rec.timerStarted && rec.deleteTimerSeconds > 0) {
         rec.timerStarted = true;
-        startDeleteTimer(room, msgId, rec.deleteTimerSeconds);
+        startDeleteTimer(room, rec.id, rec.deleteTimerSeconds);
       }
     } else if (deliveredAt && rec.receiptState !== 'read') {
       rec.receiptState = 'delivered';
@@ -25729,23 +25776,36 @@ function purgeExpiredDeleteLedgerCopies(room, now = Date.now()) {
 // element, so a message disappears on time even if you're looking at a
 // different room's tab when the countdown ends.
 function removeMessageRecord(room, msgId) {
-  redactRoomReplies(room, msgId);
-  const idx = room.messages.findIndex(m => m.id === msgId);
-  const record = idx === -1 ? null : room.messages[idx];
-  eraseExpiredMessageCopies(room, msgId, record);
-  if (idx !== -1) room.messages.splice(idx, 1);
-  room.msgTimers.delete(msgId);
-  if (room.code === activeRoomCode) {
-    const el = document.querySelector(`.msg[data-msg-id="${msgId}"]`);
-    if (el) {
-      // Detach data/blob URLs and plaintext immediately. The empty shell can
-      // still perform the existing fade without retaining readable content.
-      for (const media of el.querySelectorAll('[src]')) media.removeAttribute('src');
-      el.replaceChildren();
-      el.classList.add('msg-fade');
-      setTimeout(() => el.remove(), 500);
+  const visibleRecord = room.messages.find(rec => rec.id === msgId || rec.callHistoryAliasIds?.includes(msgId));
+  const isCall = !!callHistoryFamily(visibleRecord);
+  const ids = isCall ? callHistoryRecordIds(room, visibleRecord) : [msgId];
+  if (isCall) {
+    const deletedAt = Date.now();
+    for (const id of ids) room.deleteLedger.set(id, deletedAt);
+    const key = callHistoryDeletionKey(visibleRecord);
+    if (key) room.deleteLedger.set(key, deletedAt);
+    persistDeleteLedger(room);
+  }
+  for (const msgId of ids) {
+    redactRoomReplies(room, msgId);
+    const idx = room.messages.findIndex(m => m.id === msgId);
+    const record = idx === -1 ? null : room.messages[idx];
+    eraseExpiredMessageCopies(room, msgId, record);
+    if (idx !== -1) room.messages.splice(idx, 1);
+    clearTimeout(room.msgTimers.get(msgId));
+    room.msgTimers.delete(msgId);
+    if (room.code === activeRoomCode) {
+      const el = document.querySelector(`.msg[data-msg-id="${msgId}"]`);
+      if (el) {
+        // Detach plaintext and media immediately; only an empty shell fades.
+        for (const media of el.querySelectorAll('[src]')) media.removeAttribute('src');
+        el.replaceChildren();
+        el.classList.add('msg-fade');
+        setTimeout(() => el.remove(), 500);
+      }
     }
   }
+  if (isCall && typeof currentVaultListMode !== 'undefined' && currentVaultListMode === 'calls') renderVaultList();
 }
 
 function formatDuration(s) {
@@ -26439,11 +26499,13 @@ async function processIncomingContent(room, content, name, time, msgId, timestam
         callEvent:parsed.callEvent || null,
         callEventViewerRole:viewerRole,
         callWasVideo:!!parsed.callEvent?.isVideo,
+        isMe:fromMe,
       };
       if (callHistoryRecordDeleted(room, callRecord)) return null;
       const duplicate = room.messages.find(existing => isSameCallHistoryRecord(existing, callRecord));
       if (duplicate) {
         rememberCallHistoryAlias(duplicate, msgId);
+        mergeCallHistoryRecord(room, duplicate, callRecord);
         return null;
       }
       return callRecord;
@@ -26494,7 +26556,10 @@ async function applyRestoredHistory(room, messages, nowTs, { confirmReads = true
     // launch redelivers that same already-handled message as if it were
     // new, inflating unread counts for messages and missed calls alike.
     if (msg.seq && msg.seq > room.lastSeq) room.lastSeq = msg.seq;
-    if (room.seenMsgIds.has(msg.id)) continue;
+    if (room.seenMsgIds.has(msg.id)) {
+      reconcileKnownCallHistoryEnvelope(room, msg);
+      continue;
+    }
     room.seenMsgIds.add(msg.id);
     unseen.push(msg);
   }
@@ -26548,6 +26613,7 @@ async function applyRestoredHistory(room, messages, nowTs, { confirmReads = true
         const duplicate = room.messages.find(existing => isSameCallHistoryRecord(existing, rec));
         if (duplicate) {
           rememberCallHistoryAlias(duplicate, msg.id);
+          mergeCallHistoryRecord(room, duplicate, rec);
           continue;
         }
       }
@@ -26556,6 +26622,7 @@ async function applyRestoredHistory(room, messages, nowTs, { confirmReads = true
         room.messages[existingIndex] = rec;
       } else if (existingIndex >= 0) continue;
       if (existingIndex < 0) room.messages.push(rec);
+      if (rec.kind === 'sys' && callHistoryFamily(rec)) mergeCallHistoryTimer(room, rec, rec);
       applyPendingDirectMessageEdit(room, rec);
       if (ledgerDeleteAt && ledgerDeleteAt > nowTs) {
         rec.deleteAt = ledgerDeleteAt;
@@ -27413,7 +27480,10 @@ async function doPoll(room) {
         // redelivers that same already-handled message as if it were new,
         // inflating unread counts for messages and missed calls alike.
         if (msg.seq && msg.seq > room.lastSeq) room.lastSeq = msg.seq;
-        if (room.seenMsgIds.has(msg.id)) continue;
+        if (room.seenMsgIds.has(msg.id)) {
+          reconcileKnownCallHistoryEnvelope(room, msg);
+          continue;
+        }
         room.seenMsgIds.add(msg.id);
         const backgroundInboxHinted = consumeBackgroundInboxHint(room.code, msg.id);
         if (room.seenMsgIds.size > 500) { const first = room.seenMsgIds.values().next().value; room.seenMsgIds.delete(first); }
@@ -27435,6 +27505,7 @@ async function doPoll(room) {
             applyReactionSnapshot(rec, msg.reactions, room.token);
             const isPerspectiveCallEvent = rec.kind === 'sys' && !!rec.callEvent;
             room.messages.push(rec);
+            if (rec.kind === 'sys' && callHistoryFamily(rec)) mergeCallHistoryTimer(room, rec, rec);
             if (isRoomVisible(room)) {
               renderMessageRecord(room, rec, true);
             }
