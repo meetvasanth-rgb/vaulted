@@ -1,9 +1,9 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 function harness(sdk){
- const listeners={},states=[],timeouts=[];const context=vm.createContext({URL,AbortController,setTimeout:(fn,delay)=>{timeouts.push(delay);return setTimeout(fn,delay);},clearTimeout,setInterval,clearInterval,navigator:{mediaDevices:{getUserMedia(){}}},document:{hidden:false,addEventListener:(name,fn)=>listeners[name]=fn},window:{location:{href:'https://vaultlix.com/'},addEventListener:(name,fn)=>listeners[name]=fn}});
- vm.runInContext(fs.readFileSync(require.resolve('../client/vaisha-voice-controller.js'),'utf8').replaceAll('export function ', 'function ')+'\nthis.create=createVoiceController;',context);
- return {api:context.create(sdk),states,listeners,context,timeouts,options:{credentials:{accountId:'a'.repeat(64),sessionToken:'local-account-token'},canContinue:()=>true,onState:s=>states.push(s)}};
+ const listeners={},states=[],timeouts=[],intervals=[];const context=vm.createContext({URL,AbortController,setTimeout:(fn,delay)=>{timeouts.push(delay);return setTimeout(fn,delay);},clearTimeout,setInterval:(fn,delay)=>{intervals.push({fn,delay});return setInterval(fn,delay);},clearInterval,navigator:{mediaDevices:{getUserMedia(){}}},document:{hidden:false,addEventListener:(name,fn)=>listeners[name]=fn},window:{location:{href:'https://vaultlix.com/'},addEventListener:(name,fn)=>listeners[name]=fn}});
+ vm.runInContext(fs.readFileSync(require.resolve('../client/vaisha-voice-controller.js'),'utf8').replace('export function createVoiceController','function createVoiceController')+'\nthis.create=createVoiceController;',context);
+ return {api:context.create(sdk),states,listeners,context,timeouts,intervals,options:{credentials:{accountId:'a'.repeat(64),sessionToken:'local-account-token'},canContinue:()=>true,onState:s=>states.push(s)}};
 }
 test('ElevenLabs client uses only the local relay and passes credentials in its first message options',async()=>{
  let config,ended=false;const h=harness({async startSession(options){config=options;return {async endSession(){ended=true;},setMicMuted(){}};}});
@@ -38,44 +38,29 @@ test('remembered context stays in the authenticated first packet and transcript 
  await h.api.start({...h.options,memory,onTranscript:m=>seen.push(m)});assert.equal(config.dynamicVariables.vaultlix_memory,memory);assert.ok(!config.signedUrl.includes('Tamil'));config.onMessage({role:'user',message:'hello'});assert.equal(seen.length,1);h.api.end();config.onMessage({role:'agent',message:'late'});assert.equal(seen.length,1);
 });
 
-test('native voice survives screen lock and page hiding, without starting the browser mic',async()=>{
- let browserStarts=0;const h=harness({async startSession(){browserStarts++;}}),commands=[],transcripts=[];
- h.context.crypto={randomUUID:()=> 'native-session'};
- h.context.window.VaultlixAndroid={supportsNativeNexaVoice:()=>true,nexaVoice:payload=>commands.push(JSON.parse(payload))};
- await h.api.start({...h.options,onTranscript:m=>transcripts.push(m)});
- assert.equal(browserStarts,0);assert.equal(h.api.nativeActive,true);assert.equal(commands[0].sessionToken,'local-account-token');
- h.context.document.hidden=true;h.listeners.visibilitychange();h.listeners.pagehide();
- assert.equal(h.api.nativeActive,true);assert.equal(commands.length,1);
- h.listeners['vaultlix:nexa-voice']({detail:{id:'native-session',role:'user',text:'Call me Ammu',eventId:3,state:'listening'}});
- assert.equal(transcripts[0].message,'Call me Ammu');
- h.listeners['vaultlix:nexa-voice']({detail:{id:'native-session',role:'user',text:'Call me Ammu',eventId:3}});
- assert.equal(transcripts.length,1);
- h.api.mute();assert.equal(commands.at(-1).muted,true);h.api.end();assert.equal(commands.at(-1).action,'end');assert.equal(h.api.nativeActive,false);
+test('Android voice keeps the display awake, renews its lease and releases it on End',async()=>{
+ let config;const calls=[];const h=harness({async startSession(options){config=options;return {async endSession(){}};}});
+ h.context.window.VaultlixAndroid={setNexaScreenAwake:value=>calls.push(value),supportsNativeNexaVoice:()=>true,nexaVoice:()=>assert.fail('Legacy background microphone must not start')};
+ await h.api.start(h.options);assert.deepEqual(calls,[true]);assert.equal(config.useWakeLock,true);
+ h.intervals.find(i=>i.delay===10000).fn();assert.deepEqual(calls,[true,true]);h.api.end();assert.deepEqual(calls,[true,true,false]);
 });
-
-test('native callbacks from an ended session cannot restore audio or memory',async()=>{
- const h=harness({}),commands=[],messages=[];h.context.crypto={randomUUID:()=> 'native-session'};
+test('iOS foreground voice requests and releases only the screen-awake bridge',async()=>{
+ const commands=[];let config;const h=harness({async startSession(options){config=options;return {async endSession(){}};}});
  h.context.window.__vaultlixNexaBackgroundVoice=true;
- h.context.window.webkit={messageHandlers:{vaultlixCall:{postMessage:p=>commands.push(JSON.parse(p.payload))}}};
- await h.api.start({...h.options,onTranscript:m=>messages.push(m)});h.api.end();
- h.listeners['vaultlix:nexa-voice']({detail:{id:'native-session',role:'agent',text:'late reply'}});
- assert.equal(messages.length,0);assert.equal(h.states.at(-1).active,false);assert.equal(commands.at(-1).action,'end');
+ h.context.window.webkit={messageHandlers:{vaultlixCall:{postMessage:c=>commands.push(c)}}};
+ await h.api.start(h.options);assert.equal(config.useWakeLock,true);assert.deepEqual(JSON.parse(JSON.stringify(commands)),[{action:'nexaScreenAwake',active:true}]);
+ h.context.document.hidden=true;h.listeners.visibilitychange();assert.equal(commands.at(-1).active,false);assert.equal(h.states.at(-1).active,false);
 });
-
-test('native voice ends when account or manual-lock permission is revoked',async()=>{
- const h=harness({}),commands=[];let allowed=true;h.context.crypto={randomUUID:()=> 'native-session'};
- h.context.window.VaultlixAndroid={supportsNativeNexaVoice:()=>true,nexaVoice:p=>commands.push(JSON.parse(p))};
- await h.api.start({...h.options,canContinue:()=>allowed});allowed=false;
- h.listeners['vaultlix:nexa-voice']({detail:{id:'native-session',state:'speaking'}});
- assert.equal(commands.at(-1).action,'end');assert.equal(h.api.nativeActive,false);
-});
-
-test('automatic App Lock keeps only native voice alive; manual locking always resets Nexa',()=>{
- const source=fs.readFileSync(require.resolve('../client/index.html'),'utf8');
- const code=source.slice(source.indexOf('function activateAppLock(manual = false)'),source.indexOf('function quickLockFromHeader()'));
- for(const [native,manual,expectedResets] of [[true,false,0],[false,false,1],[true,true,1]]){
-  let resets=0,covered=0;
-  const c=vm.createContext({appLockConfigured:()=>true,openAppLockSettings(){},closeSettings(){},quickLockActive:false,quickLockUnlocking:false,QUICK_LOCK_KEY:'lock',sessionStorage:{setItem(){}},appLockWaitCopy:()=>'',renderQuickLock:()=>covered++,revokeVoiceNotePlayback(){},document:{getElementById:()=>null},finishNativeIOSCallOverAppLock(){},rooms:new Map(),clearAndroidCallNotifications(){},requestAppLockPasscodeFocus(){},window:{VaultlixVaisha:{suspendForAppLock:()=>native,reset:()=>resets++}}});
-  vm.runInContext(code,c);c.activateAppLock(manual);assert.equal(resets,expectedResets);assert.equal(covered,1);assert.equal(c.quickLockActive,true);
+test('failed or cancelled setup restores automatic screen locking and late SDK setup cannot reacquire it',async()=>{
+ for(const failure of [false,true]){
+  let release;const calls=[];const h=harness({startSession:()=>failure?Promise.reject(Error('offline')):new Promise(r=>release=r)});
+  h.context.window.VaultlixAndroid={setNexaScreenAwake:value=>calls.push(value)};
+  const pending=h.api.start(h.options);if(!failure){h.api.end();release({async endSession(){}});}await pending;
+  assert.deepEqual(calls,[true,false]);assert.equal(h.states.at(-1).active,false);
  }
+});
+test('backgrounding ends the foreground microphone and restores normal display locking',async()=>{
+ let ended=false;const calls=[];const h=harness({async startSession(){return {async endSession(){ended=true;}};}});
+ h.context.window.VaultlixAndroid={setNexaScreenAwake:value=>calls.push(value)};
+ await h.api.start(h.options);h.context.document.hidden=true;h.listeners.visibilitychange();assert.equal(ended,true);assert.deepEqual(calls,[true,false]);
 });

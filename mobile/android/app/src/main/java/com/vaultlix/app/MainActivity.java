@@ -175,7 +175,6 @@ public class MainActivity extends BridgeActivity {
         nativeCallEngine = NativeWebRtcCallEngine.get(this);
         nativeCallEngine.addListener(nativeCallListener);
         getBridge().getWebView().addJavascriptInterface(new AndroidCallBridge(), "VaultlixAndroid");
-        NexaVoiceService.listener = this::deliverNexaVoiceEvent;
         // A friend's invitation that came through the Play Store install.
         InstallInvite.checkOnce(getApplicationContext());
         scheduleDecryptedMediaCacheCleanup();
@@ -302,6 +301,7 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         showAppSwitcherPrivacyCover();
         super.onPause();
+        setNexaScreenAwake(false);
         nativeCallHistoryHandler.removeCallbacks(deliverPendingNativeCallHistory);
         nativeCallHistoryDeliveryAttempt++;
         nativeCallHistoryDeliveryInFlight = false;
@@ -421,9 +421,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
-        pendingNexaVoice = null;
-        NexaVoiceService.listener = null;
-        stopService(new Intent(this, NexaVoiceService.class));
+        setNexaScreenAwake(false);
         cancelNativeSpeechToText(false);
         if (speechRecognizer != null) {
             speechRecognizer.destroy();
@@ -513,12 +511,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == 7410) {
-            String pending = pendingNexaVoice; pendingNexaVoice = null;
-            if (pending != null && appInForeground && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) handleNexaVoice(pending);
-            else if (pending != null) emitNexaVoiceError(pending);
-            return;
-        }
         if (requestCode == SPEECH_TO_TEXT_PERMISSION_REQUEST) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 String locale = pendingSpeechLocale;
@@ -1230,41 +1222,33 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private String pendingNexaVoice;
-    private void handleNexaVoice(String payload) {
-        try {
-            if (payload == null || payload.length() > 18000) return;
-            String host = android.net.Uri.parse(getBridge().getWebView().getUrl()).getHost();
-            if (!java.util.Arrays.asList("vaultlix.com", "www.vaultlix.com", "valuted.in", "www.valuted.in").contains(host)) return;
-            JSONObject data = new JSONObject(payload);
-            if ("start".equals(data.optString("action"))) {
-                if (!appInForeground) { emitNexaVoiceError(payload); return; }
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    pendingNexaVoice = payload;
-                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7410);
-                    return;
-                }
-            } else if ("end".equals(data.optString("action"))) pendingNexaVoice = null;
-            NexaVoiceService.command(this, data);
-        } catch (Exception ignored) { emitNexaVoiceError(payload); }
-    }
-    private void emitNexaVoiceError(String payload) {
-        try {
-            JSONObject event = new JSONObject().put("id", new JSONObject(payload).optString("id")).put("state", "error");
-            deliverNexaVoiceEvent(event);
-        } catch (Exception ignored) {}
-    }
-    private void deliverNexaVoiceEvent(JSONObject event) {
-        runOnUiThread(() -> {
-            if (!isFinishing() && !isDestroyed()) getBridge().getWebView().evaluateJavascript(
-                    "window.dispatchEvent(new CustomEvent('vaultlix:nexa-voice',{detail:" + event.toString() + "}));", null);
-        });
+    private boolean nexaScreenLeaseActive;
+    private boolean nexaPreviousKeepScreenOn;
+    private final Handler nexaScreenHandler = new Handler(Looper.getMainLooper());
+    private final Runnable releaseNexaScreenLease = () -> setNexaScreenAwake(false);
+
+    // Foreground-only display lease. No microphone service or CPU wake lock.
+    private void setNexaScreenAwake(boolean active) {
+        nexaScreenHandler.removeCallbacks(releaseNexaScreenLease);
+        if (active && appInForeground && !isFinishing() && !isDestroyed()) {
+            if (!nexaScreenLeaseActive) {
+                nexaPreviousKeepScreenOn = (getWindow().getAttributes().flags
+                        & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0;
+                nexaScreenLeaseActive = true;
+            }
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            // Restore normal locking if the WebView dies without ending voice.
+            nexaScreenHandler.postDelayed(releaseNexaScreenLease, 30000);
+        } else if (nexaScreenLeaseActive) {
+            nexaScreenLeaseActive = false;
+            if (!nexaPreviousKeepScreenOn) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
     }
 
     private final class AndroidCallBridge {
-        @JavascriptInterface public boolean supportsNativeNexaVoice() { return true; }
-        @JavascriptInterface public void nexaVoice(String payload) {
-            runOnUiThread(() -> handleNexaVoice(payload));
+        @JavascriptInterface
+        public void setNexaScreenAwake(boolean active) {
+            runOnUiThread(() -> MainActivity.this.setNexaScreenAwake(active));
         }
 
         // Capability reported with the FCM token. The server keeps the

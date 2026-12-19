@@ -47,11 +47,37 @@ test('voice memory is encrypted per account; lock and clearing defeat stale writ
  const fs=require('node:fs'),vm=require('node:vm'),{webcrypto}=require('node:crypto');const source=fs.readFileSync(require.resolve('../client/index.html'),'utf8');const storage=new Map();let account={accountId:'a'.repeat(64),masterKey:Buffer.alloc(32,8).toString('base64url')};
  const c=vm.createContext({crypto:webcrypto,TextEncoder,TextDecoder,Uint8Array,bytesToBase64UrlCompact:b=>Buffer.from(b).toString('base64url'),base64UrlToBytes:v=>new Uint8Array(Buffer.from(v,'base64url')),loadAccountState:()=>account,quickLockActive:false,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}});
  vm.runInContext(source.slice(source.indexOf('async function aesEncryptJson('),source.indexOf('function loadAccountState(')),c);vm.runInContext(source.slice(source.indexOf('const vaishaHistoryVersions ='),source.indexOf('let vaishaModulePromise =')),c);
- const bridge=c.vaishaVoiceMemoryBridge(account),value={sessions:[{id:'one',summary:'private plan to visit Madurai',entries:[]}]};assert.equal(await bridge.saveVoiceMemory(value),true);assert.ok(![...storage.values()][0].includes('Madurai'));assert.deepEqual(JSON.parse(JSON.stringify(await bridge.loadVoiceMemory())),value);
+ const bridge=c.vaishaVoiceMemoryBridge(account),value={preferences:{addressAs:'Ammu'},remembered:['I prefer Tamil.'],sessions:[{id:'one',summary:'private plan to visit Madurai',entries:[]}]};assert.equal(await bridge.saveVoiceMemory(value),true);assert.ok(![...storage.values()][0].includes('Madurai'));assert.deepEqual(JSON.parse(JSON.stringify(await bridge.loadVoiceMemory())),value);
  c.quickLockActive=true;assert.equal(await bridge.loadVoiceMemory(),null);c.quickLockActive=false;const pending=bridge.saveVoiceMemory(value);bridge.clearVoiceMemory();await pending;assert.equal(storage.size,0);assert.equal(await bridge.loadVoiceMemory(),null);
  await bridge.saveVoiceMemory(value);account={...account,accountId:'b'.repeat(64)};assert.equal(await bridge.loadVoiceMemory(),null);assert.equal(await bridge.saveVoiceMemory(value),false);assert.equal(await c.vaishaVoiceMemoryBridge(account).loadVoiceMemory(),null);
 });
 
 test('failed summaries keep context and do not repeatedly retry in the background',async()=>{
  let calls=0;const d=device({summarize:async()=>{calls++;throw Error('offline');}});await d.memory.load();d.memory.start();for(let i=0;i<8;i++)d.memory.record({role:i%2?'agent':'user',message:'Turn '+i});await tick();await tick();assert.equal(calls,1);assert.equal(d.memory.snapshot().sessions[0].entries.length,8);d.memory.dispose();
+});
+
+test('requested address survives rolling conversations, summaries and reconnects for either voice',async()=>{
+ const d=device({summarize:async()=> 'The user discussed work and travel.'});await d.memory.load();d.memory.start();d.memory.record({role:'user',message:'Please address me as Ammu every time.'});d.memory.finish();await tick();
+ for(let i=0;i<14;i++){d.memory.start();d.memory.record({role:'user',message:'My friend Priya discussed a film.'});d.memory.record({role:'agent',message:'John is another character in that story.'});}
+ await tick();assert.equal(d.memory.snapshot().preferences.addressAs,'Ammu');assert.ok(d.memory.snapshot().sessions.every(s=>!s.entries.some(e=>e.text.includes('address me'))));
+ const restored=create({load:async()=>d.saved,save:async()=>true,clear(){}});await restored.load();const parsed=JSON.parse(memoryContext(restored.context()));assert.equal(parsed.preferences.addressAs,'Ammu');
+ restored.start();restored.record({role:'agent',message:'Call me Someone Else'});assert.equal(restored.snapshot().preferences.addressAs,'Ammu');d.memory.dispose();restored.dispose();
+});
+test('explicit remember requests are saved separately and incidental topics are not pinned',async()=>{
+ const d=device();await d.memory.load();d.memory.start();d.memory.record({role:'user',message:'Remember that I prefer short Tamil replies.'});d.memory.record({role:'user',message:'What is the weather?'});d.memory.record({role:'agent',message:'Remember that the weather is warm.'});
+ assert.deepEqual(d.memory.snapshot().remembered,['Remember that I prefer short Tamil replies.']);d.memory.forgetLast();assert.equal(d.memory.snapshot().sessions.length,0);assert.equal(JSON.parse(d.memory.context()).remembered.length,1);d.memory.clear();assert.deepEqual(JSON.parse(d.memory.context()),{sessions:[]});
+});
+test('name changes and removal are durable, and old user requests can migrate to preferences',async()=>{
+ const d=device({load:async()=>({sessions:[{id:'old',summary:'',entries:[{role:'user',text:'Call me Ammu.'}]}]})});await d.memory.load();assert.equal(d.memory.snapshot().preferences.addressAs,'Ammu');await tick();assert.equal(d.saved.preferences.addressAs,'Ammu');
+ d.memory.setAddressAs('');const restored=create({load:async()=>d.saved,save:async()=>true,clear(){}});await restored.load();assert.equal(restored.snapshot().preferences.addressAs,'');assert.equal(JSON.parse(restored.context()).preferences,undefined);
+ d.memory.setAddressAs('Ammu');d.memory.start();d.memory.record({role:'user',message:'Instead, call me Priya from now on.'});assert.equal(d.memory.snapshot().preferences.addressAs,'Priya');d.memory.record({role:'user',message:'Do not call me Priya.'});assert.equal(d.memory.snapshot().preferences.addressAs,'');d.memory.dispose();restored.dispose();
+});
+test('English and colloquial Tamil name requests are recognised without global name defaults',()=>{
+ const {addressDirective}=require('../client/vaisha-memory');
+ assert.equal(addressDirective('I insisted to address me as Ammu, please.'),'Ammu');
+ assert.equal(addressDirective('என்னை அம்முன்னு கூப்பிடு.'),'அம்மு');
+ assert.equal(addressDirective('Ennai Ammu nu koopidu.'),'Ammu');
+ assert.equal(addressDirective('Do you remember what I said yesterday?'),null);
+ assert.equal(JSON.parse(memoryContext(JSON.stringify({preferences:{addressAs:'Ammu'},remembered:['I prefer Tamil.'],sessions:[]}))).preferences.addressAs,'Ammu');
+ for(const bad of [{preferences:{addressAs:'x'.repeat(61)},sessions:[]},{remembered:Array(13).fill('x'),sessions:[]},{remembered:[{}],sessions:[]}])assert.throws(()=>memoryContext(JSON.stringify(bad)));
 });

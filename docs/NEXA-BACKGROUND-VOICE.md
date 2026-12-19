@@ -1,37 +1,42 @@
-# Nexa background voice
+# Nexa voice and display locking — build 143
 
-Native iOS and Android wrappers now own live Nexa microphone, playback and the
-WebSocket connection when they advertise background voice support. Older builds
-and browsers retain the foreground-only ElevenLabs web SDK path. Deploying web
-assets alone does not add native background support to an installed app.
+Android and iOS Nexa use the existing foreground ElevenLabs web SDK through the
+same authenticated Vaultlix relay. The app keeps the display awake while live
+voice is active. End, closing Nexa, App Lock, page unload or leaving the app ends
+the conversation and releases the display lease. A manual power-button lock still
+works. Voice access codes and encrypted device-local storage are retained.
 
-Both native paths connect only to `wss://vaultlix.com/ws/vaisha-voice` and send
-account/session credentials in the initial message. Invitation checks, provider
-privacy checks, approved cloned voices, settings and access revocation remain in
-the existing server relay. No provider API key or provider signed URL is exposed
-to the app. Native transports do not record audio or write session tokens to disk.
+The browser screen wake lock is enabled. Native wrappers additionally implement
+`setNexaScreenAwake` (Android bridge) and `nexaScreenAwake` (iOS bridge). The display
+lease is renewed every 10 seconds and expires after 30 seconds without renewal.
+Each wrapper restores the previous display setting on app backgrounding, teardown,
+or explicit voice End. Setup failures and late SDK completions release the lease.
+No system-wide display-timeout or brightness settings are modified.
 
-Android uses a non-exported microphone foreground service, an ongoing notification
-with an End action, transient communication audio focus and a partial wake lock.
-It requires the new foreground-service microphone declaration in the store build.
-iOS uses an AVAudioEngine microphone/player with a playAndRecord voiceChat audio
-session and the existing audio background mode. Calls/audio interruptions stop
-Nexa rather than leaving it connected with a silent microphone.
+Build 143 removes Nexa's Android foreground microphone service and both of its
+foreground-service permissions. Nexa's native iOS background audio transport is
+also removed. Existing native messenger calling and iOS background audio modes
+required by calls are retained. Both Mira and Nilan use the same foreground voice
+flow and the approved provider settings.
 
-Automatic phone lock and app switching preserve an already-active native voice
-session. App Lock still covers messenger content. Explicit Vaultlix App Lock,
-End, sign-out, New chat, account changes and page unload end voice. Force-closing
-the app stops voice; microphone sessions are not restarted by a service/boot event.
-The End action must remain available on Android without reopening the app.
+Build 142 contains the previous background microphone implementation. Replace the
+production draft's 142 bundle with the signed 143 bundle rather than trying to
+submit 142 without its required foreground-service declaration. Internal testers
+should also move to 143. Verify the merged release bundle does not contain Nexa's
+old service or foreground-service permissions before upload.
 
-Recent transcript events are held only in bounded native memory and replayed on
-return to the foreground. The JS bridge ignores stale session IDs and duplicate
-transcripts, then uses the existing encrypted device-local Nexa memory store.
-Audio queues and initial connection time are bounded. Nothing auto-reconnects a
-microphone after an error or revocation.
+Validation covers display lease acquire/renew/release, setup cancellation and
+failure, late SDK callbacks, foreground-only lifecycle and existing invite/memory
+checks. Native release compilation and merged manifest inspection are required.
+Physical display-timeout behavior still requires a device test after installing
+the new signed build.
 
-Validation: native Java and iOS Debug compilation; JS lifecycle tests for
-backgrounding, manual/automatic App Lock, End, stale callbacks and transcript
-replay. Physical iPhone/Android tests are still required for locked-screen speech,
-headset routing, audio interruptions and End cleanup. Compile success alone does
-not establish microphone/playback behavior on a physical device.
+## Requested memories
+
+Preferred names are stored separately as `preferences.addressAs`; explicit
+remember requests are saved as bounded `remembered` notes outside the rolling
+conversation window. Only user utterances can set these automatically. Both
+voices receive the validated preferences on reconnect, before recent context.
+The Memory panel can inspect or edit the preferred name. Forgetting the latest
+conversation keeps saved preferences; Clear all, New chat and sign-out erase
+them. These preferences stay on the same device, not in a server account store.

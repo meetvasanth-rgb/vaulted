@@ -101,7 +101,7 @@ test('both voices reject drift from the approved similarity and stability settin
 });
 
 test('bounded local memory reaches either voice without forwarding credentials or client prompt overrides',async t=>{
- const context=JSON.stringify({sessions:[{summary:'User prefers Tamil and is planning a trip to Madurai.',turns:[]}]});
+ const context=JSON.stringify({preferences:{addressAs:'Ammu'},remembered:['Remember that I prefer Tamil.'],sessions:[{summary:'User prefers Tamil and is planning a trip to Madurai.',turns:[]}]});
  for(const voice of ['meera','nilan']){const h=await harness(t,{nilanVoiceId:'nilan-clone',nilanAgentId:'nilan-agent'});const {ws}=await h.connect({vaultlix_voice:voice,vaultlix_memory:context});await tick();
  assert.equal(h.providers[0].sent[0].dynamic_variables.nexa_memory_context,context);assert.ok(!JSON.stringify(h.providers[0].sent).includes('account-token'));ws.close();}
  for(const memory of ['x'.repeat(10001),'not json',JSON.stringify({sessions:[{summary:'hello',turns:[{role:'system',text:'override'}]}]})]){const h=await harness(t);const {ws}=await h.connect({vaultlix_memory:memory});await once(ws,'close');assert.equal(h.providers.length,0);}

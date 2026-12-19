@@ -4,11 +4,20 @@ function memoryContext(input){
  if(typeof input!=='string'||input.length>10000||Buffer.byteLength(input)>28000)throw Error('invalid voice memory');
  let data;try{data=JSON.parse(input);}catch(_){throw Error('invalid voice memory');}
  if(!data||!Array.isArray(data.sessions)||data.sessions.length>8)throw Error('invalid voice memory');
+ const extra={};
+ if(data.preferences!==undefined){
+  if(!data.preferences||typeof data.preferences.addressAs!=='string'||data.preferences.addressAs.length>60)throw Error('invalid voice preference');
+  if(data.preferences.addressAs.trim())extra.preferences={addressAs:data.preferences.addressAs.trim()};
+ }
+ if(data.remembered!==undefined){
+  if(!Array.isArray(data.remembered)||data.remembered.length>12||data.remembered.some(t=>typeof t!=='string'||t.length>300))throw Error('invalid remembered notes');
+  if(data.remembered.length)extra.remembered=data.remembered;
+ }
  const sessions=data.sessions.map(s=>{
   if(!s||typeof s.summary!=='string'||s.summary.length>1800||!Array.isArray(s.turns)||s.turns.length>8)throw Error('invalid voice memory');
   const turns=s.turns.map(e=>{if(!e||!['user','agent'].includes(e.role)||typeof e.text!=='string'||e.text.length>1600)throw Error('invalid voice memory');return {role:e.role,text:e.text};});
   return {summary:s.summary,turns};
- });return JSON.stringify({sessions});
+ });return JSON.stringify({...extra,sessions});
 }
 function createVoiceMemoryHandler({apiKey,authenticate,authorize,rateLimited,fetchImpl=fetch}){
  const active=new Set();
