@@ -104,6 +104,8 @@
             android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
             tools:node="remove" />
 
+        <service android:name=".NexaVoiceService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="microphone" />
+
         <service
             android:name=".VaultlixMessagingService"
             android:exported="false">
@@ -138,6 +140,8 @@
          requirement. This keeps Vaultlix available to tablets, desktops and XR. -->
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />

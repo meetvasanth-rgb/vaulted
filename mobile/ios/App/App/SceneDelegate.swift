@@ -30,6 +30,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
     var window: UIWindow?
     private var observers: [NSObjectProtocol] = []
     private var audioRouteSettlesAt: Date?
+    private var nexaVoice: NexaNativeVoice?
     private var webReady = false
     private var pendingUniversalLink: URL?
     private var externalShareDeliveryInFlight = false
@@ -84,6 +85,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        nexaVoice = NexaNativeVoice { [weak self] event in self?.emit(name: "vaultlix:nexa-voice", detail: event) }
 
         window = UIWindow(windowScene: windowScene)
         let bridgeController = CAPBridgeViewController()
@@ -190,14 +192,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
             windowScene.requestGeometryUpdate(.Mac(systemFrame: frame)) { _ in }
         }
         bridgeController.webView?.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.__vaultlixNativeVideo = true; window.__vaultlixChunkedMediaCompression = true; window.__vaultlixIOSAppOnMac = \(runsOnMac ? "true" : "false");", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            source: "window.__vaultlixNexaBackgroundVoice = true; window.__vaultlixNativeVideo = true; window.__vaultlixChunkedMediaCompression = true; window.__vaultlixIOSAppOnMac = \(runsOnMac ? "true" : "false");", injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         observers.append(NotificationCenter.default.addObserver(
             forName: .vaultlixVoIPToken, object: nil, queue: .main
         ) { [weak self] note in self?.emit(name: "vaultlix:voip-token", detail: note.userInfo) })
         observers.append(NotificationCenter.default.addObserver(
             forName: .vaultlixCallAction, object: nil, queue: .main
-        ) { [weak self] _ in self?.flushPendingCallActions() })
+        ) { [weak self] _ in self?.nexaVoice?.end(); self?.flushPendingCallActions() })
         observers.append(NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -354,7 +356,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
         guard let data = try? JSONSerialization.data(withJSONObject: safeDetail),
               let json = String(data: data, encoding: .utf8) else { return }
         let persist: String
-        if name == "vaultlix:voip-token" {
+        if name == "vaultlix:nexa-voice-capability" {
+            persist = "window.__vaultlixNexaBackgroundVoice=true;"
+        } else if name == "vaultlix:voip-token" {
             persist = "window.__vaultlixNativeVoipRegistration=\(json);"
         } else if name == "vaultlix:secure-history-capability" {
             persist = "window.__vaultlixNativeSecureHistory=true;"
@@ -1291,8 +1295,17 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
             return
         }
 #endif
+        if action == "nexaVoice" {
+            guard message.frameInfo.isMainFrame,
+                  let host = message.frameInfo.request.url?.host, ["vaultlix.com", "www.vaultlix.com", "valuted.in", "www.valuted.in"].contains(host),
+                  let payload = body["payload"] as? String, payload.utf8.count <= 48000,
+                  let bytes = payload.data(using: .utf8), let data = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else { return }
+            nexaVoice?.command(data)
+            return
+        }
         if action == "ready" {
             webReady = true
+            emit(name: "vaultlix:nexa-voice-capability", detail: ["available": true])
             emit(name: "vaultlix:contact-editor-capability", detail: ["available": true])
             emit(name: "vaultlix:app-state", detail: [
                 "active": window?.windowScene?.activationState == .foregroundActive
@@ -1843,6 +1856,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
     }
 
     deinit {
+        nexaVoice?.end()
         (window?.rootViewController as? CAPBridgeViewController)?
             .webView?.configuration.userContentController.removeScriptMessageHandler(forName: "vaultlixCall")
         observers.forEach(NotificationCenter.default.removeObserver)
@@ -2024,4 +2038,205 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler,
         flushPendingUniversalLink()
         flushPendingExternalShares()
     }
+}
+
+// Native microphone/playback keep running under the declared audio background
+// mode. The account session is sent only to Vaultlix's authenticated relay.
+private final class NexaNativeVoice {
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private var socket: URLSessionWebSocketTask?
+    private var network: URLSession?
+    private var id: String?
+    private var muted = false
+    private var tapInstalled = false
+    private var audioOwned = false
+    private var playerAttached = false
+    private var pendingSends = 0
+    private var previousCategory: AVAudioSession.Category?
+    private var previousMode: AVAudioSession.Mode?
+    private var previousOptions: AVAudioSession.CategoryOptions = []
+    private var timeout: DispatchWorkItem?
+    private var interruptionObserver: NSObjectProtocol?
+    private var configurationObserver: NSObjectProtocol?
+    private var queuedFrames: AVAudioFrameCount = 0
+    private var audioGeneration = 0
+    private var nextEvent = 1
+    private var transcript: [[String: Any]] = []
+    private var terminal: [String: Any]?
+    private let emit: ([String: Any]) -> Void
+    var active: Bool { id != nil }
+    init(emit: @escaping ([String: Any]) -> Void) { self.emit = emit }
+    func command(_ data: [String: Any]) {
+        guard let action = data["action"] as? String, let request = data["id"] as? String else { return }
+        if action == "start" { start(data); return }
+        if action == "sync" {
+            for entry in transcript where entry["id"] as? String == request { emit(entry) }
+            if id == request { emit(["id": request, "state": "listening"]) }
+            else if terminal?["id"] as? String == request, let terminal { emit(terminal) }
+            return
+        }
+        guard id == request else { return }
+        if action == "end" { end() }
+        else if action == "mute" { muted = data["muted"] as? Bool ?? false }
+        else if action == "resume", engine.isRunning { player.play() }
+    }
+    private func start(_ data: [String: Any]) {
+        guard id == nil, UIApplication.shared.applicationState == .active,
+              let request = data["id"] as? String, request.range(of: "^[A-Za-z0-9-]{1,64}$", options: .regularExpression) != nil,
+              let account = data["accountId"] as? String, account.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
+              let token = data["sessionToken"] as? String, token.count <= 1024,
+              let voice = data["voice"] as? String, ["meera", "nilan"].contains(voice),
+              let memory = data["memory"] as? String, memory.count <= 10000 else { return }
+        id = request; muted = false; pendingSends = 0; terminal = nil; transcript.removeAll(); nextEvent = 1
+        let first: [String: Any] = ["type": "conversation_initiation_client_data", "dynamic_variables": [
+            "vaultlix_account": account, "vaultlix_session": token, "vaultlix_voice": voice, "vaultlix_memory": memory]]
+        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] allowed in
+            DispatchQueue.main.async {
+                guard let self, self.id == request else { return }
+                guard allowed, UIApplication.shared.applicationState == .active else { self.end(error: true); return }
+                let session = URLSession(configuration: .ephemeral)
+                self.network = session
+                let task = session.webSocketTask(with: URL(string: "wss://vaultlix.com/ws/vaisha-voice")!)
+                task.maximumMessageSize = 400000
+                self.socket = task; task.resume()
+                self.send(first, request: request)
+                self.receive(request)
+                let deadline = DispatchWorkItem { [weak self] in if self?.id == request { self?.end(error: true) } }
+                self.timeout = deadline
+                DispatchQueue.main.asyncAfter(deadline: .now() + 45, execute: deadline)
+            }
+        }
+    }
+    private func send(_ value: [String: Any], request: String) {
+        guard id == request, let data = try? JSONSerialization.data(withJSONObject: value), let text = String(data: data, encoding: .utf8) else { return }
+        guard pendingSends < 20 else { end(error: true); return }
+        pendingSends += 1
+        socket?.send(.string(text)) { [weak self] error in
+            DispatchQueue.main.async {
+                guard let self, self.id == request else { return }
+                self.pendingSends = max(0, self.pendingSends - 1)
+                if error != nil { self.end(error: true) }
+            }
+        }
+    }
+    private func receive(_ request: String) {
+        socket?.receive { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.id == request else { return }
+                switch result {
+                case .failure: self.end(error: true)
+                case .success(let message):
+                    guard case .string(let text) = message, text.utf8.count <= 400000,
+                          let bytes = text.data(using: .utf8), let event = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else { self.end(error: true); return }
+                    do { try self.handle(event, request: request) } catch { self.end(error: true) }
+                    if self.id == request { self.receive(request) }
+                }
+            }
+        }
+    }
+    private func handle(_ event: [String: Any], request: String) throws {
+        let type = event["type"] as? String ?? ""
+        if type == "conversation_initiation_metadata" {
+            guard let meta = event["conversation_initiation_metadata_event"] as? [String: Any],
+                  meta["user_input_audio_format"] as? String == "pcm_16000", meta["agent_output_audio_format"] as? String == "pcm_24000" else { throw NSError(domain: "NexaVoice", code: 1) }
+            try startAudio(request)
+            timeout?.cancel(); timeout = nil
+            emit(["id": request, "state": "connected"])
+        } else if type == "audio" {
+            guard let audio = event["audio_event"] as? [String: Any], let base64 = audio["audio_base_64"] as? String,
+                  let bytes = Data(base64Encoded: base64), bytes.count % 2 == 0, bytes.count <= 256000,
+                  let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(bytes.count / 2)) else { throw NSError(domain: "NexaVoice", code: 2) }
+            buffer.frameLength = buffer.frameCapacity
+            queuedFrames += buffer.frameLength
+            guard queuedFrames <= 1440000 else { throw NSError(domain: "NexaVoice", code: 3) }
+            let values = [UInt8](bytes)
+            for i in 0..<Int(buffer.frameLength) {
+                let sample = Int16(bitPattern: UInt16(values[i * 2]) | UInt16(values[i * 2 + 1]) << 8)
+                buffer.floatChannelData![0][i] = Float(sample) / 32768
+            }
+            let generation = audioGeneration
+            player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.id == request, self.audioGeneration == generation else { return }
+                    self.queuedFrames -= min(self.queuedFrames, buffer.frameLength)
+                    if self.queuedFrames == 0 { self.emit(["id": request, "state": "listening"]) }
+                }
+            }
+            if !player.isPlaying { player.play() }
+        } else if type == "interruption" {
+            audioGeneration += 1; player.stop(); queuedFrames = 0; player.play()
+            emit(["id": request, "state": "listening"])
+        } else if ["user_transcript", "agent_response", "agent_response_correction"].contains(type) {
+            let user = type == "user_transcript", correction = type == "agent_response_correction"
+            let key = user ? "user_transcription_event" : correction ? "agent_response_correction_event" : "agent_response_event"
+            let textKey = user ? "user_transcript" : correction ? "corrected_agent_response" : "agent_response"
+            guard let source = event[key] as? [String: Any], let text = source[textKey] as? String else { return }
+            let value: [String: Any] = ["id": request, "state": user ? "listening" : "speaking", "role": user ? "user" : "agent", "text": String(text.prefix(1600)), "eventId": source["event_id"] ?? nextEvent]
+            nextEvent += 1; transcript.append(value); if transcript.count > 64 { transcript.removeFirst() }
+            emit(value)
+        }
+    }
+    private func startAudio(_ request: String) throws {
+        guard !tapInstalled else { throw NSError(domain: "NexaVoice", code: 4) }
+        let audio = AVAudioSession.sharedInstance()
+        previousCategory = audio.category; previousMode = audio.mode; previousOptions = audio.categoryOptions
+        try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+        audioOwned = true
+        try audio.setActive(true)
+        let input = engine.inputNode
+        try input.setVoiceProcessingEnabled(true)
+        let inputFormat = input.outputFormat(forBus: 0)
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
+              let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
+              let converter = AVAudioConverter(from: inputFormat, to: target),
+              let output = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1) else { throw NSError(domain: "NexaVoice", code: 5) }
+        engine.attach(player); playerAttached = true; engine.connect(player, to: engine.mainMixerNode, format: output)
+        input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
+            guard let pcm = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(Double(buffer.frameLength) * 16000 / inputFormat.sampleRate) + 64) else { return }
+            var supplied = false; var error: NSError?
+            converter.convert(to: pcm, error: &error) { _, status in
+                if supplied { status.pointee = .noDataNow; return nil }
+                supplied = true; status.pointee = .haveData; return buffer
+            }
+            guard error == nil, pcm.frameLength > 0, let channel = pcm.int16ChannelData else { return }
+            let data = Data(bytes: channel[0], count: Int(pcm.frameLength) * 2)
+            DispatchQueue.main.async {
+                guard let self, self.id == request else { return }
+                let value = self.muted ? Data(count: data.count) : data
+                self.send(["user_audio_chunk": value.base64EncodedString()], request: request)
+            }
+        }
+        tapInstalled = true
+        engine.prepare(); try engine.start(); player.play()
+        interruptionObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: audio, queue: .main) { [weak self] note in
+            if (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue { self?.end() }
+        }
+        configurationObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            // Route changes must never leave a connected session with a dead mic.
+            guard let self, self.id == request else { return }
+            if !self.engine.isRunning { do { try self.engine.start(); self.player.play() } catch { self.end(error: true) } }
+        }
+    }
+    func end(error: Bool = false) {
+        guard let request = id else { return }
+        id = nil; timeout?.cancel(); timeout = nil
+        socket?.cancel(with: .normalClosure, reason: nil); socket = nil
+        network?.invalidateAndCancel(); network = nil
+        audioGeneration += 1
+        if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
+        player.stop(); engine.stop(); if playerAttached { engine.detach(player); playerAttached = false }; queuedFrames = 0
+        for observer in [interruptionObserver, configurationObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
+        interruptionObserver = nil; configurationObserver = nil
+        if audioOwned {
+            let audio = AVAudioSession.sharedInstance()
+            try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+            if let category = previousCategory, let mode = previousMode { try? audio.setCategory(category, mode: mode, options: previousOptions) }
+            audioOwned = false
+        }
+        terminal = ["id": request, "state": error ? "error" : "ended"]
+        emit(terminal!)
+    }
+    deinit { socket?.cancel(with: .goingAway, reason: nil); network?.invalidateAndCancel() }
 }

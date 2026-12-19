@@ -6,7 +6,7 @@ function harness(fetchImpl){
   const states={loads:0,starts:0};
   const document={hidden:false,body:{classList:{remove(){}}},getElementById:()=>null,createElement:()=>({}),head:{appendChild(){states.loads++;}}};
   const context=vm.createContext({AbortController,setTimeout,clearTimeout,document,fetch:fetchImpl,window:{VaultlixVaishaVoice:{async start(){states.starts++;},end(){}}}});
-  const code=fs.readFileSync(require.resolve('../client/vaisha.js'),'utf8').replace('  window.VaultlixVaisha = { open, close, reset };',`  panel=__panel;input=__node('textarea');composer=__panel;send=__node('send');stop=__node('stop');errorBox=__node('error');statusLine=__node('status');
+  const code=fs.readFileSync(require.resolve('../client/vaisha.js'),'utf8').replace('  window.VaultlixVaisha = { open, close, reset, suspendForAppLock };',`  panel=__panel;input=__node('textarea');composer=__panel;send=__node('send');stop=__node('stop');errorBox=__node('error');statusLine=__node('status');
     owner='a'.repeat(64);bridge={getAccount:()=>({accountId:owner,sessionToken:'token'}),isLocked:()=>false};configured=true;
     window.testVoice={startVoice,redeemVoiceCode,clearVoiceInvite,close,permitModule:()=>{voiceModulePromise=Promise.resolve();},pending:()=>voiceStartPending};`);
   context.__panel=panel;context.__node=node;vm.runInContext(code,context);

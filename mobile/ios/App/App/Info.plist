@@ -40,7 +40,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Vaultlix uses the camera only when you choose to make a video call or share camera media.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Vaultlix uses the microphone only when you choose to dictate a message, send audio, or make a voice or video call.</string>
+	<string>Vaultlix uses the microphone when you choose to dictate a message, send audio, make a call, or talk with Nexa. An active Nexa conversation can continue while the screen is locked.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Vaultlix saves a photo only when you choose Save, such as after creating a portrait or downloading an image.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
