@@ -1,0 +1,46 @@
+import {AvatarSession,consumeSession,AvatarEvent} from '@runwayml/avatars';
+let current=null;
+function awake(active){try{window.VaultlixAndroid?.setNexaScreenAwake?.(active);}catch{}try{window.webkit?.messageHandlers?.vaultlixCall?.postMessage({action:'nexaScreenAwake',active});}catch{}}
+function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId}),signal:keepalive?undefined:AbortSignal.timeout(action==='start'?115000:15000)});}
+function end(status='Video preview ended'){
+ const s=current;if(!s)return;current=null;clearInterval(s.guard);clearInterval(s.heartbeat);clearInterval(s.awakeGuard);awake(false);
+ Promise.resolve(s.live?.end()).catch(()=>{});void post(s,'end',true).catch(()=>{});
+ s.target.srcObject=null;if(s.audio){s.audio.pause();s.audio.srcObject=null;s.audio.remove();}s.onState({active:false,status});
+}
+async function start({credentials,target,canContinue,onState}){
+ if(current)return;
+ if(!navigator.mediaDevices?.getUserMedia)throw Error('Video preview is not supported on this device.');
+ const s=current={credentials,target,canContinue,onState,previewId:crypto.randomUUID(),muted:false};
+ const update=status=>{if(current===s)onState({active:true,status,muted:s.muted});};
+ awake(true);s.awakeGuard=setInterval(()=>{if(current===s)awake(true);},10000);
+ s.guard=setInterval(()=>{if(current===s&&!canContinue())end();},500);
+ update('Preparing Mira video…');
+ try{
+  // Prompt while the user gesture is fresh. The SDK owns the eventual call track.
+  const mic=await navigator.mediaDevices.getUserMedia({audio:true,video:false});mic.getTracks().forEach(t=>t.stop());
+  if(current!==s||!canContinue())return;
+  const response=await post(s,'start');const connection=await response.json();
+  if(!response.ok)throw Error(connection.error||'Video could not start.');
+  if(current!==s||!canContinue()){void post(s,'end',true).catch(()=>{});return;}
+  s.heartbeat=setInterval(async()=>{try{const r=await post(s,'heartbeat');if(!r.ok&&current===s)end('Video preview ended');}catch{if(current===s)end('Video connection interrupted');}},15000);
+  update('Connecting live video…');
+  const grant=await consumeSession(connection);
+  if(current!==s||!canContinue()){void post(s,'end',true).catch(()=>{});return;}
+  // Pinned SDK: attach audio before connecting, avoiding a second autoplay track.
+  const live=new AvatarSession(connection.sessionId);s.live=live;live.streamTo(target);
+  s.audio=document.createElement('audio');s.audio.autoplay=true;s.audio.hidden=true;document.body.appendChild(s.audio);live.attachAudio(s.audio);
+  live.on(AvatarEvent.AvatarSpeechStarted,()=>update('Mira is speaking…'));
+  live.on(AvatarEvent.AvatarSpeechEnded,()=>update(s.muted?'Microphone muted':'Listening…'));
+  live.on(AvatarEvent.Error,()=>{if(current===s)end('Video connection interrupted. Please try again.');});
+  live.on(AvatarEvent.StateChanged,state=>{if(current===s&&['ended','error'].includes(state))end();});
+  await live._connect(grant.url,grant.token,{audio:true,video:false});
+  if(current!==s||!canContinue()){await live.end();void post(s,'end',true).catch(()=>{});return;}
+  update('Connected · Speak to Mira');
+ }catch(error){if(current===s)end(error.name==='NotAllowedError'?'Microphone permission was not granted.':error.message||'Video could not connect.');}
+ finally{if(current===s&&!canContinue())end();}
+}
+async function mute(){const s=current;if(!s?.live)return;try{await s.live.mic.toggle();if(current!==s)return;s.muted=!s.live.mic.isEnabled;s.onState({active:true,muted:s.muted,status:s.muted?'Microphone muted':'Listening…'});}catch{if(current===s)end('Microphone could not be changed.');}}
+function resume(){const s=current;if(!s)return;s.target.play().catch(()=>{});s.audio?.play().catch(()=>{});}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)end('Video ended while the app was in the background');});
+window.addEventListener('pagehide',()=>end());
+window.VaultlixNexaVideo={start,end,mute,resume};

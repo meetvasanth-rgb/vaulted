@@ -1,0 +1,24 @@
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+function harness({delayed=false}={}){
+ let finish;const states=[],requests=[],native=[],events={},intervals=new Map();let live,ended=0,tracksStopped=0;
+ class AvatarSession{
+  constructor(){live=this;this.handlers={};this.mic={isEnabled:true,toggle:async()=>{this.mic.isEnabled=!this.mic.isEnabled;}};}
+  streamTo(){} attachAudio(){this.audioAttached=true;} on(event,fn){this.handlers[event]=fn;}
+  async _connect(url,token,options){assert.equal(this.audioAttached,true);assert.equal(options.video,false);if(delayed)await new Promise(r=>finish=r);}
+  async end(){ended++;}
+ }
+ const document={hidden:false,body:{appendChild(){}},createElement:()=>({play:async()=>{},pause(){},remove(){}}),addEventListener:(e,fn)=>events[e]=fn};
+ const context={AvatarSession,consumeSession:async()=>({url:'wss://runway',token:'ephemeral'}),AvatarEvent:{AvatarSpeechStarted:'speak',AvatarSpeechEnded:'listen',Error:'error',StateChanged:'state'},window:{VaultlixAndroid:{setNexaScreenAwake:v=>native.push(v)},addEventListener:(e,fn)=>events[e]=fn},document,navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[{stop(){tracksStopped++;}}]})}},crypto:require('node:crypto').webcrypto,AbortSignal,setInterval:fn=>{const id=intervals.size+1;intervals.set(id,fn);return id;},clearInterval:id=>intervals.delete(id),fetch:async(url,opts)=>{requests.push({url,opts});return {ok:true,json:async()=>({sessionId:'id',sessionKey:'key'})};}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../client/nexa-video-entry.js'),'utf8').replace(/^import .*?;\n/,''),context);
+ const api=context.window.VaultlixNexaVideo;
+ return {api,states,requests,native,events,document,intervals,get live(){return live;},get ended(){return ended;},get tracksStopped(){return tracksStopped;},finish:()=>finish(),start:()=>api.start({credentials:{accountId:'account',sessionToken:'token'},target:{srcObject:null,play:async()=>{}},canContinue:()=>!document.hidden,onState:s=>states.push(s)})};
+}
+test('video uses one audio element, disables the camera, and closes mic and session on End',async()=>{
+ const h=harness();await h.start();assert.equal(h.tracksStopped,1);assert.equal(h.states.at(-1).active,true);await h.api.mute();assert.equal(h.states.at(-1).muted,true);h.api.resume();h.api.end();assert.equal(h.native.at(-1),false);assert.equal(h.intervals.size,0);assert.equal(h.ended,1);assert.ok(h.requests.at(-1).url.endsWith('/end'));assert.equal(h.requests.at(-1).opts.keepalive,true);
+});
+test('backgrounding ends video and restores automatic display locking',async()=>{
+ const h=harness();await h.start();h.document.hidden=true;h.events.visibilitychange();assert.equal(h.states.at(-1).active,false);assert.equal(h.native.at(-1),false);
+});
+test('late SDK connection cannot resurrect a closed video preview',async()=>{
+ const h=harness({delayed:true});const p=h.start();while(!h.live)await new Promise(r=>setImmediate(r));h.api.end();h.finish();await p;assert.equal(h.states.at(-1).active,false);assert.equal(h.ended,2);assert.equal(h.intervals.size,0);
+});

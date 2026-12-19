@@ -1,0 +1,45 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createNexaVideo}=require('./nexa-video');
+const id='a'.repeat(64),previewId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+function fixture(overrides={}){
+ const calls=[];let voice='mira',granted=true;
+ const service=createNexaVideo({runwayKey:'secret',avatarId:'avatar',agentId:'agent',elevenKey:'eleven-secret',miraVoiceId:'mira',authenticate:(i,t)=>i===id&&t==='token',authorize:async()=>granted,eligible:i=>i===id,rateLimited:async()=>false,sleep:async()=>{},fetchImpl:async(url,opts={})=>{
+  calls.push({url,opts});let body={};
+  if(url.includes('/agents/'))body={conversation_config:{tts:{voice_id:voice,agent_output_audio_format:'pcm_16000'},asr:{user_input_audio_format:'pcm_16000'}},platform_settings:{auth:{enable_auth:true}}};
+  else if(url.includes('get-signed-url'))body={signed_url:'wss://private-voice-url'};
+  else if(opts.method==='POST')body={id:'provider-session'};
+  else if(opts.method!=='DELETE')body={status:'READY',sessionKey:'short-lived-key'};
+  return {ok:true,status:opts.method==='DELETE'?204:200,json:async()=>body};
+ },...overrides});
+ async function request(action,data={}){const res={status:0,body:null,writeHead(status){this.status=status;},end(body){this.body=JSON.parse(body);}};await service.handle({path:'/api/vaisha/video/'+action,method:'POST',data:{accountId:id,sessionToken:'token',previewId,...data},res});return res;}
+ return {service,calls,request,setVoice:v=>voice=v,revoke:()=>granted=false};
+}
+test('video requires an authenticated eligible account with a live voice grant',async()=>{
+ for(const overrides of [{authenticate:()=>false},{eligible:()=>false},{authorize:async()=>false},{runwayKey:''}]){
+  const h=fixture(overrides);const r=await h.request('start');assert.ok([401,403].includes(r.status));assert.equal(h.calls.length,0);
+ }
+});
+test('access is checked without creating a paid session; changed identity data cannot bypass it',async()=>{
+ const h=fixture();assert.deepEqual((await h.request('access')).body,{allowed:true});assert.equal((await h.request('start',{accountId:'b'.repeat(64)})).status,401);assert.equal(h.calls.length,0);
+});
+test('only the verified Mira bridge is used; keys and signed URL never reach the browser',async()=>{
+ const h=fixture();const r=await h.request('start');assert.equal(r.status,200);assert.deepEqual(r.body,{sessionId:'provider-session',sessionKey:'short-lived-key',baseUrl:'https://api.dev.runwayml.com'});
+ const create=h.calls.find(c=>c.opts.method==='POST');const body=JSON.parse(create.opts.body);assert.equal(body.integration.type,'elevenlabs');assert.equal(body.integration.signedUrl,'wss://private-voice-url');assert.equal(body.maxDuration,1800);assert.equal(body.voice,undefined);
+ assert.equal((await h.request('start')).status,409);await h.request('end');assert.equal(h.calls.at(-1).opts.method,'DELETE');await h.service.close();
+});
+test('Mira voice mismatch fails closed before any video session is created',async()=>{
+ const h=fixture();h.setVoice('another-voice');assert.equal((await h.request('start')).status,502);assert.equal(h.calls.some(c=>c.opts.method==='POST'),false);await h.service.close();
+});
+test('revoked access closes an active session; stale End cannot terminate a newer preview',async()=>{
+ const h=fixture();await h.request('start');await h.request('end',{previewId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'});assert.equal(h.calls.some(c=>c.opts.method==='DELETE'),false);
+ h.revoke();assert.equal((await h.request('heartbeat')).status,403);assert.equal(h.calls.at(-1).opts.method,'DELETE');await h.service.close();
+});
+test('End during provider creation deletes the late-created paid session',async()=>{
+ let release,started;const ready=new Promise(r=>started=r);const h=fixture({fetchImpl:async(url,opts={})=>{
+  if(url.includes('/agents/'))return {ok:true,json:async()=>({conversation_config:{tts:{voice_id:'mira',agent_output_audio_format:'pcm_16000'},asr:{user_input_audio_format:'pcm_16000'}},platform_settings:{auth:{enable_auth:true}}})};
+  if(url.includes('get-signed-url'))return {ok:true,json:async()=>({signed_url:'wss://private'})};
+  if(opts.method==='POST'){started();await new Promise(r=>release=r);return {ok:true,json:async()=>({id:'late'})};}
+  assert.equal(opts.method,'DELETE');assert.ok(url.endsWith('/late'));return {ok:true,status:204};
+ }});
+ const pending=h.request('start');await ready;await h.request('end');release();await pending;assert.equal((await h.request('heartbeat')).status,410);await h.service.close();
+});

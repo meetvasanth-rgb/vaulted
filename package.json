@@ -6,7 +6,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test server/*.test.js",
-    "build:vaisha-voice": "node scripts/build-vaisha-voice.mjs"
+    "build:vaisha-voice": "node scripts/build-vaisha-voice.mjs",
+    "build:nexa-video": "node scripts/build-nexa-video.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",
@@ -31,6 +32,7 @@
   "devDependencies": {
     "@alexanderolsen/libsamplerate-js": "2.1.2",
     "@elevenlabs/client": "1.44.0",
+    "@runwayml/avatars": "0.17.0",
     "esbuild": "0.28.2"
   }
 }

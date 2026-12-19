@@ -24,6 +24,7 @@ const { guardedSocketTask, serializedSocketTask } = require('./socket-task');
 const { buildHistoryPage } = require('./history-page');
 const { createVaishaHandler } = require('./vaisha');
 const { createElevenLabsVoice } = require('./vaisha-elevenlabs');
+const { createNexaVideo } = require('./nexa-video');
 const { VoiceAccessStore, createVoiceAccessHandler } = require('./vaisha-voice-access');
 const { createVaishaDictationHandler } = require('./vaisha-dictation');
 const { repairPollRestoreWindow } = require('./poll-restore-window');
@@ -151,6 +152,7 @@ let postgresEnabled = false;
 let objectStorageEnabled = false;
 let adminAnnouncementTimer = null;
 const vaishaVoiceAccessStore = new VoiceAccessStore(() => postgresEnabled ? postgresStore.pool : null);
+const nexaVideo=createNexaVideo({runwayKey:process.env.RUNWAYML_API_SECRET,avatarId:process.env.NEXA_MIRA_AVATAR_ID,agentId:process.env.ELEVENLABS_MIRA_VIDEO_AGENT_ID,elevenKey:process.env.ELEVENLABS_API_KEY,miraVoiceId:process.env.ELEVENLABS_MIRA_VOICE_ID,authenticate:authenticateAccountSession,authorize:id=>vaishaVoiceAccessStore.hasAccess(id),eligible:id=>!!process.env.NEXA_VIDEO_PREVIEW_NUMBER&&accountByPrivateNumber(process.env.NEXA_VIDEO_PREVIEW_NUMBER)?.accountId===id,rateLimited});
 const handleVaishaVoiceAccess = createVoiceAccessHandler({store:vaishaVoiceAccessStore,authenticate:authenticateAccountSession,rateLimited,findAccount:accountByPrivateNumber,configured:()=>handleVaishaVoice.configured()});
 const ANNOUNCEMENT_THUMBNAIL_LIFETIME_MS = 49 * 60 * 60 * 1000;
 const ANNOUNCEMENT_SCHEDULE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
@@ -3591,6 +3593,7 @@ async function dispatchApi(path, method, d, p, res, ip, headers) {
 }
 
 async function api(path, method, d, p, res, ip, headers, transactionClient = null) {
+  if (path.startsWith('/api/vaisha/video/')) return nexaVideo.handle({path,method,data:d,res,ip});
   if (path === '/api/vaisha/voice/memory/summarize') return handleVaishaVoiceMemory({data:d,res,ip,method});
   if (path === '/api/vaisha/voice/access' || path === '/api/vaisha/voice/redeem') return handleVaishaVoiceAccess({path,method,data:d,res,ip});
   if (path === '/api/vaisha/transcribe') return handleVaishaDictation({method,data:d,res,ip});
@@ -8629,6 +8632,7 @@ async function shutdown(signal) {
     savePrivateNumberLifecycle();
   }
   if (!postgresEnabled) saveSnapshot();
+  try { await nexaVideo.close(); } catch (_) {}
   try { await realtimeCoordinator.close(); } catch (e) { console.error('Redis realtime shutdown failed:', e.message); }
   if (objectStorageRetryTimer) clearInterval(objectStorageRetryTimer);
   if (adminAnnouncementTimer) clearInterval(adminAnnouncementTimer);
