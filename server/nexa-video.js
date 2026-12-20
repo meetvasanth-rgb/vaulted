@@ -74,4 +74,8 @@ function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,authe
   }
   return {handle,available,close:()=>Promise.all([...sessions.values()].map(stop))};
 }
-module.exports={createNexaVideo};
+function createPreviewEligibility({numbers='',legacyNumber='',findAccount}){
+  const allowed=[...new Set((numbers+','+legacyNumber).split(/[\s,]+/).filter(number=>/^[2-9][0-9]{5,9}$/.test(number)))];
+  return accountId=>!!accountId&&allowed.some(number=>findAccount(number)?.accountId===accountId);
+}
+module.exports={createNexaVideo,createPreviewEligibility};

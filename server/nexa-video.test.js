@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createNexaVideo}=require('./nexa-video');
+const {createNexaVideo,createPreviewEligibility}=require('./nexa-video');
 const id='a'.repeat(64),previewId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 function fixture(overrides={}){
  const calls=[];let voice='mira',granted=true;
@@ -42,4 +42,14 @@ test('End during provider creation deletes the late-created paid session',async(
   assert.equal(opts.method,'DELETE');assert.ok(url.endsWith('/late'));return {ok:true,status:204};
  }});
  const pending=h.request('start');await ready;await h.request('end');release();await pending;assert.equal((await h.request('heartbeat')).status,410);await h.service.close();
+});
+
+test('additional preview accounts preserve the original account and exclude everyone else',()=>{
+ const accounts={'2480599999':{accountId:'first'},'3375856378':{accountId:'second'},'9999999999':{accountId:'other'}};
+ const eligible=createPreviewEligibility({numbers:'3375856378, 2480599999',legacyNumber:'2480599999',findAccount:number=>accounts[number]});
+ assert.equal(eligible('first'),true);assert.equal(eligible('second'),true);assert.equal(eligible('other'),false);assert.equal(eligible(undefined),false);
+});
+test('empty or invalid preview settings never grant access; account lookups remain current',()=>{
+ let found;const empty=createPreviewEligibility({numbers:'*, invalid, 123',findAccount:()=>({accountId:'anyone'})});assert.equal(empty('anyone'),false);
+ const eligible=createPreviewEligibility({legacyNumber:'3375856378',findAccount:()=>found});assert.equal(eligible('new'),false);found={accountId:'new'};assert.equal(eligible('new'),true);
 });
