@@ -1,17 +1,20 @@
 import {AvatarSession,consumeSession,AvatarEvent} from '@runwayml/avatars';
+import {createVideoCallControls} from './nexa-video-controls.js';
 let current=null;
 function awake(active){try{window.VaultlixAndroid?.setNexaScreenAwake?.(active);}catch{}try{window.webkit?.messageHandlers?.vaultlixCall?.postMessage({action:'nexaScreenAwake',active});}catch{}}
 function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId}),signal:keepalive?undefined:AbortSignal.timeout(action==='start'?115000:15000)});}
 function end(status='Video preview ended'){
- const s=current;if(!s)return;current=null;clearInterval(s.guard);clearInterval(s.heartbeat);clearInterval(s.awakeGuard);awake(false);
+ const s=current;if(!s)return;current=null;clearInterval(s.guard);clearInterval(s.heartbeat);clearInterval(s.awakeGuard);awake(false);s.controls?.destroy();
  Promise.resolve(s.live?.end()).catch(()=>{});void post(s,'end',true).catch(()=>{});
- s.target.srcObject=null;if(s.audio){s.audio.pause();s.audio.srcObject=null;s.audio.remove();}s.onState({active:false,status});
+ s.target.pause();s.target.srcObject=null;s.stream=null;if(s.audio){s.audio.pause();s.audio.srcObject=null;s.audio.remove();}s.onState({active:false,status});
 }
 async function start({credentials,target,canContinue,onState}){
  if(current)return;
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Video preview is not supported on this device.');
  const s=current={credentials,target,canContinue,onState,previewId:crypto.randomUUID(),muted:false};
  const update=status=>{if(current===s)onState({active:true,status,muted:s.muted});};
+ s.controls=createVideoCallControls(target.closest('.nexa-video-preview'));
+ target.muted=false;
  awake(true);s.awakeGuard=setInterval(()=>{if(current===s)awake(true);},10000);
  s.guard=setInterval(()=>{if(current===s&&!canContinue())end();},500);
  update('Preparing Mira video…');
@@ -26,9 +29,13 @@ async function start({credentials,target,canContinue,onState}){
   update('Connecting live video…');
   const grant=await consumeSession(connection);
   if(current!==s||!canContinue()){void post(s,'end',true).catch(()=>{});return;}
-  // Pinned SDK: attach audio before connecting, avoiding a second autoplay track.
-  const live=new AvatarSession(connection.sessionId);s.live=live;live.streamTo(target);
-  s.audio=document.createElement('audio');s.audio.autoplay=true;s.audio.hidden=true;document.body.appendChild(s.audio);live.attachAudio(s.audio);
+  // Present both incoming tracks in one media element so the browser can sync them.
+  // A muted SDK sink prevents its separate autoplay audio from duplicating output.
+  const live=new AvatarSession(connection.sessionId);s.live=live;
+  s.stream=new MediaStream();target.srcObject=s.stream;
+  const bindTrack=track=>{if(current!==s)return;for(const prior of s.stream.getTracks()){if(prior.kind===track.kind)s.stream.removeTrack(prior);}s.stream.addTrack(track);target.play().catch(()=>{});};
+  live.on(AvatarEvent.AvatarVideoReady,bindTrack);live.on(AvatarEvent.AvatarAudioReady,bindTrack);
+  s.audio=document.createElement('audio');s.audio.autoplay=true;s.audio.muted=true;s.audio.hidden=true;live.attachAudio(s.audio);
   live.on(AvatarEvent.AvatarSpeechStarted,()=>update('Mira is speaking…'));
   live.on(AvatarEvent.AvatarSpeechEnded,()=>update(s.muted?'Microphone muted':'Listening…'));
   live.on(AvatarEvent.Error,()=>{if(current===s)end('Video connection interrupted. Please try again.');});
@@ -40,7 +47,7 @@ async function start({credentials,target,canContinue,onState}){
  finally{if(current===s&&!canContinue())end();}
 }
 async function mute(){const s=current;if(!s?.live)return;try{await s.live.mic.toggle();if(current!==s)return;s.muted=!s.live.mic.isEnabled;s.onState({active:true,muted:s.muted,status:s.muted?'Microphone muted':'Listening…'});}catch{if(current===s)end('Microphone could not be changed.');}}
-function resume(){const s=current;if(!s)return;s.target.play().catch(()=>{});s.audio?.play().catch(()=>{});}
+function resume(){const s=current;if(!s)return;s.target.play().catch(()=>{});s.controls?.show();}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)end('Video ended while the app was in the background');});
 window.addEventListener('pagehide',()=>end());
 window.VaultlixNexaVideo={start,end,mute,resume};

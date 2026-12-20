@@ -26,7 +26,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=21';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=22';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -50,7 +50,15 @@
     <div class="vaisha-status" role="status"></div>
     <div class="vaisha-voice-picker"><button type="button" data-action="memory" aria-expanded="false">Memory</button><label for="vaisha-voice-select">Live voice</label><select id="vaisha-voice-select" aria-label="Choose live voice"><option value="meera">Mira (female)</option><option value="nilan">Nilan (male)</option></select></div>
     <div class="nexa-video-launch" hidden><button type="button" data-action="video">Mira video preview</button></div>
-    <section class="nexa-video-preview" hidden aria-label="Mira video preview"><video playsinline autoplay aria-label="Mira live video"></video><p>Private video test · Your camera stays off. Video preview does not use saved voice memory.</p></section>
+    <section class="nexa-video-preview" hidden aria-label="Mira video call">
+      <video playsinline autoplay tabindex="0" aria-label="Mira live video. Tap to show or hide call controls."></video>
+      <header class="nexa-video-call-top" data-video-overlay><strong>Mira</strong><span class="nexa-video-call-status" role="status">Connecting…</span><small>Nexa video preview · Your camera is off</small></header>
+      <div class="nexa-video-call-controls" data-video-overlay role="group" aria-label="Video call controls">
+        <button type="button" data-action="video-resume" aria-label="Resume audio" title="Resume audio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-6 4H2v6h3l6 4V5Z"/><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></svg></button>
+        <button type="button" data-action="video-mute" aria-label="Mute microphone" title="Mute microphone" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/><path class="vaisha-mute-slash" d="m3 3 18 18"/></svg></button>
+        <button type="button" data-action="video-end" aria-label="End video call" title="End video call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3c5-5 13-5 18 0v3a1 1 0 0 1-1 1h-4v-4M8 12v4H4a1 1 0 0 1-1-1Z"/></svg></button>
+      </div>
+    </section>
     <section class="vaisha-memory" hidden aria-label="Voice memory"><strong>Shared by Mira and Nilan</strong><p>Recent voice context is saved encrypted on this device and shared with the voice providers when you reconnect. Audio is not recorded.</p><label class="vaisha-memory-name" for="vaisha-memory-name">Address me as</label><div class="vaisha-memory-name-row"><input id="vaisha-memory-name" maxlength="60" autocomplete="off" placeholder="Your preferred name"><button type="button" data-action="memory-name-save">Save name</button></div><p>Saved names and explicit “remember this” requests stay separate from recent conversation summaries. Forgetting the latest conversation keeps these preferences; Clear all removes them.</p><p class="vaisha-memory-state" role="status"></p><div class="vaisha-memory-notes"></div><div class="vaisha-memory-actions"><button type="button" data-action="memory-forget">Forget latest conversation</button><button type="button" data-action="memory-clear">Clear all voice memory</button></div></section>
     <form class="vaisha-voice-invite" hidden aria-label="Enable live voice">
       <strong>Live voice is invite-only</strong>
@@ -104,6 +112,9 @@
       if (action === 'remove-attachment') clearAttachment();
       if (action === 'voice') void startVoice();
       if (action === 'video') void startVideo();
+      if (action === 'video-mute') window.VaultlixNexaVideo?.mute();
+      if (action === 'video-resume') window.VaultlixNexaVideo?.resume();
+      if (action === 'video-end') window.VaultlixNexaVideo?.end();
       if (action === 'memory') void toggleVoiceMemory();
       if (action === 'memory-forget') forgetVoiceMemory(false);
       if (action === 'memory-clear') forgetVoiceMemory(true);
@@ -319,19 +330,22 @@
   async function startVideo(){
     if(!usable()||!videoAllowed||voiceActive||voiceStartPending||controller||dictationActive||pendingAttachment)return;
     if(bridge?.hasActiveCall?.()){showError('End your current call before starting Mira video.');return;}
+    input.blur();setInfoOpen(false);panel.querySelector('.vaisha-memory').hidden=true;
     const flow=++voiceFlow;voiceStartPending=true;updateControls();
     try{
-      if(!videoModulePromise)videoModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/nexa-video.js?v=1';script.onload=resolve;script.onerror=()=>{videoModulePromise=null;script.remove();reject(Error('Video preview could not load.'));};document.head.appendChild(script);});
+      if(!videoModulePromise)videoModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/nexa-video.js?v=2';script.onload=resolve;script.onerror=()=>{videoModulePromise=null;script.remove();reject(Error('Video preview could not load.'));};document.head.appendChild(script);});
       await videoModulePromise;if(!usable()||flow!==voiceFlow||document.hidden)return;
       const account=identity();
       await window.VaultlixNexaVideo.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},target:panel.querySelector('.nexa-video-preview video'),canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
-        videoActive=voiceActive=state.active;
+        const wasActive=videoActive;videoActive=voiceActive=state.active;
+        panel.classList.toggle('is-video-call',state.active);
         panel.querySelector('.nexa-video-preview').hidden=!state.active;
         list.hidden=state.active;
-        panel.querySelector('.vaisha-voice-bar').hidden=!state.active;
-        panel.querySelector('.vaisha-voice-status').textContent=state.status;
-        const mute=panel.querySelector('[data-action="voice-mute"]');mute.classList.toggle('is-muted',!!state.muted);mute.setAttribute('aria-pressed',String(!!state.muted));mute.setAttribute('aria-label',state.muted?'Unmute microphone':'Mute microphone');
-        if(!state.active&&usable())statusLine.textContent=state.status;
+        panel.querySelector('.vaisha-voice-bar').hidden=true;
+        panel.querySelector('.nexa-video-call-status').textContent=state.status;
+        const mute=panel.querySelector('[data-action="video-mute"]');mute.classList.toggle('is-muted',!!state.muted);mute.setAttribute('aria-pressed',String(!!state.muted));mute.setAttribute('aria-label',state.muted?'Unmute microphone':'Mute microphone');mute.setAttribute('title',state.muted?'Unmute microphone':'Mute microphone');
+        if(state.active&&!wasActive)panel.querySelector('.nexa-video-preview video').focus({preventScroll:true});
+        if(!state.active&&usable()){statusLine.textContent=state.status;panel.querySelector('[data-action="video"]').focus({preventScroll:true});}
         updateControls();
       }});
     }catch(error){if(usable())showError(error.message||'Video could not start.');}
