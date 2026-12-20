@@ -152,7 +152,7 @@ let postgresEnabled = false;
 let objectStorageEnabled = false;
 let adminAnnouncementTimer = null;
 const vaishaVoiceAccessStore = new VoiceAccessStore(() => postgresEnabled ? postgresStore.pool : null);
-const nexaVideo=createNexaVideo({runwayKey:process.env.RUNWAYML_API_SECRET,avatarId:process.env.NEXA_MIRA_AVATAR_ID,agentId:process.env.ELEVENLABS_MIRA_VIDEO_AGENT_ID,nilanAvatarId:process.env.NEXA_NILAN_AVATAR_ID,nilanAgentId:process.env.ELEVENLABS_NILAN_VIDEO_AGENT_ID,nilanVoiceId:process.env.ELEVENLABS_NILAN_VOICE_ID,elevenKey:process.env.ELEVENLABS_API_KEY,miraVoiceId:process.env.ELEVENLABS_MIRA_VOICE_ID,authenticate:authenticateAccountSession,authorize:id=>vaishaVoiceAccessStore.hasAccess(id),eligible:createPreviewEligibility({numbers:process.env.NEXA_VIDEO_PREVIEW_NUMBERS,legacyNumber:process.env.NEXA_VIDEO_PREVIEW_NUMBER,findAccount:accountByPrivateNumber}),rateLimited});
+const nexaVideo=createNexaVideo({relayOrigin:'https://vaultlix.com',runwayKey:process.env.RUNWAYML_API_SECRET,avatarId:process.env.NEXA_MIRA_AVATAR_ID,agentId:process.env.ELEVENLABS_MIRA_VIDEO_AGENT_ID,nilanAvatarId:process.env.NEXA_NILAN_AVATAR_ID,nilanAgentId:process.env.ELEVENLABS_NILAN_VIDEO_AGENT_ID,nilanVoiceId:process.env.ELEVENLABS_NILAN_VOICE_ID,elevenKey:process.env.ELEVENLABS_API_KEY,miraVoiceId:process.env.ELEVENLABS_MIRA_VOICE_ID,authenticate:authenticateAccountSession,authorize:id=>vaishaVoiceAccessStore.hasAccess(id),eligible:createPreviewEligibility({numbers:process.env.NEXA_VIDEO_PREVIEW_NUMBERS,legacyNumber:process.env.NEXA_VIDEO_PREVIEW_NUMBER,findAccount:accountByPrivateNumber}),rateLimited});
 const handleVaishaVoiceAccess = createVoiceAccessHandler({store:vaishaVoiceAccessStore,authenticate:authenticateAccountSession,rateLimited,findAccount:accountByPrivateNumber,configured:()=>handleVaishaVoice.configured()});
 const ANNOUNCEMENT_THUMBNAIL_LIFETIME_MS = 49 * 60 * 60 * 1000;
 const ANNOUNCEMENT_SCHEDULE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
@@ -3366,6 +3366,7 @@ function bodyLimitFor(pathname, req) {
     const id=String(req?.headers?.['x-vaultlix-account'] || ''), token=String(req?.headers?.['x-vaultlix-session'] || '');
     return validAccountId(id) && authenticateAccountSession(id,token) ? 8 * 1024 * 1024 : 128 * 1024;
   }
+  if (pathname === '/api/vaisha/video/start') return 64 * 1024;
   if (pathname === '/api/vaisha/voice/memory/summarize') return 64 * 1024;
   if (pathname === '/api/vaisha/voice/start') return 128 * 1024;
   if (pathname === '/api/account/sync' || pathname === '/api/account/recovery-code') {
@@ -7621,6 +7622,7 @@ function handleRealtimeEvent(event) {
 srv.on('upgrade', (req, socket, head) => {
   let u;
   try { u = new URL(req.url, 'http://x'); } catch (e) { socket.destroy(); return; }
+  if (u.pathname === '/ws/nexa-video-agent') { nexaVideo.upgrade(req,socket,head); return; }
   if (u.pathname === '/ws/vaisha-voice') { handleVaishaVoice.upgrade(req,socket,head); return; }
   if (u.pathname === '/ws/inbox') {
     inboxWss.handleUpgrade(req, socket, head, (ws) => inboxWss.emit('connection', ws, req));

@@ -2,19 +2,20 @@ import {AvatarSession,consumeSession,AvatarEvent} from '@runwayml/avatars';
 import {createVideoCallControls} from './nexa-video-controls.js';
 let current=null,closing=null;
 function awake(active){try{window.VaultlixAndroid?.setNexaScreenAwake?.(active);}catch{}try{window.webkit?.messageHandlers?.vaultlixCall?.postMessage({action:'nexaScreenAwake',active});}catch{}}
-function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId,voice:s.voice}),signal:AbortSignal.timeout(action==='start'?115000:15000)});}
+function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId,voice:s.voice,transcriptCursor:s.cursor,...(action==='start'?{memory:s.memory}:{})}),signal:AbortSignal.timeout(action==='start'?115000:15000)});}
+function collect(s,data){for(const event of data?.events||[]){if(!Number.isSafeInteger(event.cursor)||event.cursor<=s.cursor)continue;s.cursor=event.cursor;s.onTranscript(event);}}
 function end(status='Video preview ended'){
  const s=current;if(!s)return;current=null;clearInterval(s.guard);clearInterval(s.heartbeat);clearInterval(s.awakeGuard);awake(false);s.controls?.destroy();
- const cleanup=Promise.allSettled([Promise.resolve(s.live?.end()),post(s,'end',true)]);closing=cleanup;cleanup.finally(()=>{if(closing===cleanup)closing=null;});
+ const cleanup=Promise.allSettled([Promise.resolve(s.live?.end()),post(s,'end',true).then(async response=>{if(response.ok)collect(s,await response.json());}).finally(()=>s.onMemoryFinish())]);closing=cleanup;cleanup.finally(()=>{if(closing===cleanup)closing=null;});
  s.target.pause();s.target.srcObject=null;s.stream=null;if(s.audio){s.audio.pause();s.audio.srcObject=null;s.audio.remove();}s.onState({active:false,status});
 }
-async function start({credentials,target,canContinue,onState,voice='meera'}){
+async function start({credentials,target,canContinue,onState,voice='meera',memory='',onTranscript=()=>{},onMemoryFinish=()=>{}}){
  if(current)return;
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Video preview is not supported on this device.');
  if(!['meera','nilan'].includes(voice))throw Error('Choose Mira or Nilan.');
  const name=voice==='nilan'?'Nilan':'Mira';
  const previousClose=closing;
- const s=current={credentials,target,canContinue,onState,voice,previewId:crypto.randomUUID(),muted:false};
+ const s=current={credentials,target,canContinue,onState,voice,memory,onTranscript,onMemoryFinish,cursor:0,previewId:crypto.randomUUID(),muted:false};
  const update=status=>{if(current===s)onState({active:true,status,muted:s.muted});};
  s.controls=createVideoCallControls(target.closest('.nexa-video-preview'));
  target.muted=false;
@@ -29,7 +30,7 @@ async function start({credentials,target,canContinue,onState,voice='meera'}){
   const response=await post(s,'start');const connection=await response.json();
   if(!response.ok)throw Error(connection.error||'Video could not start.');
   if(current!==s||!canContinue()){void post(s,'end',true).catch(()=>{});return;}
-  s.heartbeat=setInterval(async()=>{try{const r=await post(s,'heartbeat');if(!r.ok&&current===s)end('Video preview ended');}catch{if(current===s)end('Video connection interrupted');}},15000);
+  s.heartbeat=setInterval(async()=>{try{const r=await post(s,'heartbeat');if(current!==s)return;if(!r.ok)end('Video preview ended');else collect(s,await r.json());}catch{if(current===s)end('Video connection interrupted');}},5000);
   update('Connecting live video…');
   const grant=await consumeSession(connection);
   if(current!==s||!canContinue()){void post(s,'end',true).catch(()=>{});return;}
@@ -54,4 +55,4 @@ async function mute(){const s=current;if(!s?.live)return;try{await s.live.mic.to
 function resume(){const s=current;if(!s)return;s.target.play().catch(()=>{});s.controls?.show();}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)end('Video ended while the app was in the background');});
 window.addEventListener('pagehide',()=>end());
-window.VaultlixNexaVideo={start,end,mute,resume};
+window.VaultlixNexaVideo={start,end,mute,resume,waitForEnd:()=>closing||Promise.resolve()};

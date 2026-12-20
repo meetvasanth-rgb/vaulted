@@ -8,7 +8,7 @@ function harness(fetchImpl){
   const context=vm.createContext({AbortController,setTimeout,clearTimeout,document,fetch:fetchImpl,window:{VaultlixVaishaVoice:{async start(){states.starts++;},end(){}}}});
   const code=fs.readFileSync(require.resolve('../client/vaisha.js'),'utf8').replace('  window.VaultlixVaisha = { open, close, reset };',`  panel=__panel;input=__node('textarea');composer=__panel;send=__node('send');stop=__node('stop');errorBox=__node('error');statusLine=__node('status');
     owner='a'.repeat(64);bridge={getAccount:()=>({accountId:owner,sessionToken:'token'}),isLocked:()=>false};configured=true;
-    window.testVoice={startVoice,redeemVoiceCode,clearVoiceInvite,close,permitModule:()=>{voiceModulePromise=Promise.resolve();},pending:()=>voiceStartPending};`);
+    window.testVoice={bindMemory:memory=>{voiceMemory=memory;return videoMemoryCallbacks(memory);},forgetVoiceMemory,startVoice,redeemVoiceCode,clearVoiceInvite,close,permitModule:()=>{voiceModulePromise=Promise.resolve();},pending:()=>voiceStartPending};`);
   context.__panel=panel;context.__node=node;vm.runInContext(code,context);
   return {api:context.window.testVoice,node,panel,states,document};
 }
@@ -36,3 +36,6 @@ test('an old access request cannot clear a newer pending flow after cancellation
   releases[0]({ok:true,json:async()=>({allowed:false,configured:true})});await old;assert.equal(h.api.pending(),true);
   releases[1]({ok:true,json:async()=>({allowed:false,configured:true})});await current;assert.equal(h.api.pending(),false);
 });
+
+test('clearing voice memory defeats final video transcript responses still in flight',()=>{const h=harness(async()=>({ok:true,json:async()=>({})}));let recorded=0,finished=0,cleared=0;const m={record(){recorded++;},finish(){finished++;},clear(){cleared++;},snapshot:()=>({sessions:[]})};const callbacks=h.api.bindMemory(m);callbacks.onTranscript({role:'user',message:'Call me Ammu'});assert.equal(recorded,1);h.api.forgetVoiceMemory(true);callbacks.onTranscript({role:'user',message:'old response'});callbacks.onMemoryFinish();assert.equal(recorded,1);assert.equal(finished,0);assert.equal(cleared,1);});
+test('a video transcript cannot cross into another account memory instance',()=>{const h=harness(async()=>({ok:true,json:async()=>({})}));let recorded=0;const old=h.api.bindMemory({record(){recorded++;}});h.api.bindMemory({record(){throw Error('wrong account');}});old.onTranscript({role:'user',message:'old account'});assert.equal(recorded,0);});
