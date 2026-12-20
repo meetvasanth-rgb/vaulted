@@ -1,9 +1,10 @@
 'use strict';
 // A restricted, opt-in preview. Provider credentials and signed voice URLs stay server-side.
-function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,authenticate,authorize,eligible,rateLimited,fetchImpl=fetch,now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms))}) {
+function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,nilanAvatarId,nilanAgentId,nilanVoiceId,authenticate,authorize,eligible,rateLimited,fetchImpl=fetch,now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms))}) {
   const sessions=new Map();
-  const configured=()=>!!(runwayKey&&avatarId&&agentId&&elevenKey&&miraVoiceId);
-  const available=async accountId=>configured()&&eligible(accountId)&&await authorize(accountId);
+  const profiles={meera:{avatarId,agentId,voiceId:miraVoiceId},nilan:{avatarId:nilanAvatarId,agentId:nilanAgentId,voiceId:nilanVoiceId}};
+  const configured=voice=>{const p=profiles[voice];return !!(runwayKey&&elevenKey&&p?.avatarId&&p.agentId&&p.voiceId);};
+  const available=async (accountId,voice='meera')=>configured(voice)&&eligible(accountId)&&await authorize(accountId);
   async function runway(route,method='GET',body){
     const r=await fetchImpl('https://api.dev.runwayml.com/v1/'+route,{method,headers:{Authorization:'Bearer '+runwayKey,'X-Runway-Version':'2024-11-06','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});
     if(method==='DELETE'&&r.status===404)return {};
@@ -23,7 +24,7 @@ function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,authe
     const accountId=data?.accountId;
     if(!/^[a-f0-9]{64}$/.test(accountId||'')||!authenticate(accountId,data.sessionToken))return reply(res,401,{error:'Sign in again to use Nexa.'});
     try{
-      if(path==='/api/vaisha/video/access')return reply(res,200,{allowed:await available(accountId)});
+      if(path==='/api/vaisha/video/access'){const allowed=await available(accountId);return reply(res,200,{allowed,voices:allowed?Object.keys(profiles).filter(configured):[]});}
       const previewId=data?.previewId;
       if(!/^[a-f0-9-]{36}$/.test(previewId||''))return reply(res,400,{error:'Start a new video preview.'});
       const current=sessions.get(accountId);
@@ -40,20 +41,24 @@ function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,authe
         schedule(current,45000);return reply(res,200,{ok:true});
       }
       if(path!=='/api/vaisha/video/start')return reply(res,404,{error:'Not found.'});
+      const voice=data.voice??'meera';
+      if(!['meera','nilan'].includes(voice))return reply(res,400,{error:'Choose Mira or Nilan.'});
+      if(!configured(voice))return reply(res,503,{error:'This video voice is temporarily unavailable.'});
+      const profile=profiles[voice];
       if(current)return reply(res,409,{error:'End your current video preview first.'});
       if(await rateLimited('nexa-video:'+accountId,6,3600000))return reply(res,429,{error:'Please wait before trying another video connection.'});
-      const s={accountId,previewId,cancelled:false,id:null};sessions.set(accountId,s);schedule(s,120000);
+      const s={accountId,previewId,voice,cancelled:false,id:null};sessions.set(accountId,s);schedule(s,120000);
       const gone=()=>s.cancelled||res.destroyed;
       try{
         const headers={'xi-api-key':elevenKey};
-        const r=await fetchImpl('https://api.elevenlabs.io/v1/convai/agents/'+agentId,{headers,signal:AbortSignal.timeout(15000)});
+        const r=await fetchImpl('https://api.elevenlabs.io/v1/convai/agents/'+profile.agentId,{headers,signal:AbortSignal.timeout(15000)});
         if(!r.ok)throw Error('Voice verification failed');const a=await r.json();
-        if(a.conversation_config?.tts?.voice_id!==miraVoiceId||a.conversation_config?.tts?.agent_output_audio_format!=='pcm_16000'||a.conversation_config?.asr?.user_input_audio_format!=='pcm_16000'||a.platform_settings?.auth?.enable_auth!==true)throw Error('Mira voice configuration changed');
+        if(a.conversation_config?.tts?.voice_id!==profile.voiceId||a.conversation_config?.tts?.agent_output_audio_format!=='pcm_16000'||a.conversation_config?.asr?.user_input_audio_format!=='pcm_16000'||a.platform_settings?.auth?.enable_auth!==true)throw Error('Selected voice configuration changed');
         if(gone())return;
-        const signedResponse=await fetchImpl('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id='+encodeURIComponent(agentId),{headers,signal:AbortSignal.timeout(15000)});
+        const signedResponse=await fetchImpl('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id='+encodeURIComponent(profile.agentId),{headers,signal:AbortSignal.timeout(15000)});
         if(!signedResponse.ok)throw Error('Voice authorization failed');const signed=await signedResponse.json();
         if(gone())return;
-        const created=await runway('realtime_sessions','POST',{model:'gwm1_avatars',avatar:{type:'custom',avatarId},maxDuration:1800,integration:{type:'elevenlabs',signedUrl:signed.signed_url}});
+        const created=await runway('realtime_sessions','POST',{model:'gwm1_avatars',avatar:{type:'custom',avatarId:profile.avatarId},maxDuration:1800,integration:{type:'elevenlabs',signedUrl:signed.signed_url}});
         s.id=created.id;
         const deadline=now()+90000;
         while(!gone()&&now()<deadline){
@@ -68,7 +73,7 @@ function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,authe
           await sleep(1500);
         }
         if(!res.destroyed&&!s.cancelled)throw Error('Video setup timed out');
-      }catch{if(!res.destroyed)reply(res,502,{error:'Mira video could not connect. Please try again.'});}
+      }catch{if(!res.destroyed)reply(res,502,{error:'Video could not connect. Please try again.'});}
       finally{if(!s.delivered)await stop(s);}
     }catch{return reply(res,503,{error:'Video preview is temporarily unavailable.'});}
   }

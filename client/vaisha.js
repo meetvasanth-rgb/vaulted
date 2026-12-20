@@ -8,7 +8,7 @@
   let historyLoaded = false;
   let voiceMemory=null,memoryScriptPromise=null;
   let voiceAccessController = null, voiceStartPending = false, voiceFlow = 0;
-  let videoAllowed=false,videoActive=false,videoModulePromise=null;
+  let videoAllowed=false,videoActive=false,videoModulePromise=null,videoVoices=['meera'];
   let generation = 0, statusController = null, paintQueued = false;
   const identity = () => bridge?.getAccount?.();
   const usable = () => {
@@ -26,7 +26,7 @@
   function setup() {
     if (panel) return;
     const style = document.createElement('link');
-    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=24';
+    style.rel = 'stylesheet'; style.href = '/vaisha.css?v=25';
     document.head.appendChild(style);
     panel = element('section', 'vaisha-panel');
     panel.id = 'vaisha-panel'; panel.hidden = true;
@@ -42,7 +42,7 @@
     </header>
     <div class="vaisha-info" hidden><strong>You choose what to share</strong>
       <p>Nexa can search the web for current information. Search queries are processed by OpenAI and its search providers. Source links open external websites.</p>
-      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Mira and Nilan live voice use ElevenLabs expressive speech with Claude for replies, supporting Tamil and English. Microphone audio and the spoken conversation are processed by ElevenLabs and Claude while connected. Live voice does not receive your text history or files. During live voice, Nexa keeps the screen awake. Ending voice or closing Nexa restores normal screen locking. Locking the phone or switching apps ends the voice conversation. Voice audio is not recorded by Vaultlix. Recent voice text and short summaries are saved encrypted on this device so Mira and Nilan can continue when you reconnect. Selected context is sent to ElevenLabs and Claude on reconnection; Claude also creates summaries. Voice memory is separate from your text chat, stays on this device, and can be cleared with the Memory controls. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. ElevenLabs and Claude process voice conversations under their own privacy policies. Nexa cannot read your private chats, hidden chats or contacts.</p>
+      <p>Text and any image or PDF you attach and send go through Vaultlix’s server to OpenAI. Original files are not kept in chat history; attach them again for further analysis. File requests do not use web search. Mira and Nilan live voice use ElevenLabs expressive speech with Claude for replies, supporting Tamil and English. Microphone audio and the spoken conversation are processed by ElevenLabs and Claude while connected. Live voice does not receive your text history or files. During live voice, Nexa keeps the screen awake. Ending voice or closing Nexa restores normal screen locking. Locking the phone or switching apps ends the voice conversation. Voice audio is not recorded by Vaultlix. Recent voice text and short summaries are saved encrypted on this device so Mira and Nilan can continue when you reconnect. Selected context is sent to ElevenLabs and Claude on reconnection; Claude also creates summaries. Video previews do not load or save this voice memory. Voice memory is separate from your text chat, stays on this device, and can be cleared with the Memory controls. The message-box microphone records a short draft locally; only the arrow sends it to OpenAI for transcription. The recording arrow transcribes and sends your question automatically. Cancel discards an unsent recording. Audio recordings are not saved in history. ElevenLabs and Claude process voice conversations under their own privacy policies. Nexa cannot read your private chats, hidden chats or contacts.</p>
       <p>Vaultlix does not save these AI messages to your account. Your latest 30 exchanges are saved encrypted on this device so you can return to them. App Lock hides the conversation. New chat, sign-out or Emergency Exit clears local text history and voice memory. Clearing local history or voice memory does not delete records OpenAI, ElevenLabs or Claude may retain under their policies.</p>
       <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a>
       <a href="https://elevenlabs.io/privacy-policy" target="_blank" rel="noopener noreferrer">ElevenLabs privacy policy</a>
@@ -52,8 +52,9 @@
     <div class="nexa-video-launch" hidden><button type="button" data-action="video">Mira video preview</button></div>
     <section class="nexa-video-preview" hidden aria-label="Mira video call">
       <video playsinline autoplay tabindex="0" aria-label="Mira live video. Tap to show or hide call controls."></video>
-      <header class="nexa-video-call-top" data-video-overlay><strong>Mira</strong><span class="nexa-video-call-status" role="status">Connecting…</span><small>Nexa video preview · Your camera is off</small></header>
+      <header class="nexa-video-call-top" data-video-overlay><strong>Mira</strong><span class="nexa-video-call-status" role="status">Connecting…</span><small>Nexa video preview · Camera off · Saved memory off</small></header>
       <div class="nexa-video-call-controls" data-video-overlay role="group" aria-label="Video call controls">
+        <button type="button" data-action="video-fit" aria-label="Fill screen (crop sides)" title="Fill screen (crop sides)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg></button>
         <button type="button" data-action="video-resume" aria-label="Resume audio" title="Resume audio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-6 4H2v6h3l6 4V5Z"/><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></svg></button>
         <button type="button" data-action="video-mute" aria-label="Mute microphone" title="Mute microphone" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/><path class="vaisha-mute-slash" d="m3 3 18 18"/></svg></button>
         <button type="button" data-action="video-end" aria-label="End video call" title="End video call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3c5-5 13-5 18 0v3a1 1 0 0 1-1 1h-4v-4M8 12v4H4a1 1 0 0 1-1-1Z"/></svg></button>
@@ -106,12 +107,14 @@
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); }
     });
+    panel.querySelector('#vaisha-voice-select').addEventListener('change',()=>updateControls());
     panel.addEventListener('click', event => {
       const action = event.target.closest('[data-action]')?.dataset.action;
       if (action === 'attach' && usable() && configured && !controller && !voiceActive) panel.querySelector('#vaisha-file').click();
       if (action === 'remove-attachment') clearAttachment();
       if (action === 'voice') void startVoice();
       if (action === 'video') void startVideo();
+      if (action === 'video-fit') setVideoFilled(!panel.querySelector('.nexa-video-preview').classList.contains('is-filled'));
       if (action === 'video-mute') window.VaultlixNexaVideo?.mute();
       if (action === 'video-resume') window.VaultlixNexaVideo?.resume();
       if (action === 'video-end') window.VaultlixNexaVideo?.end();
@@ -324,19 +327,27 @@
       const response=await fetch('/api/vaisha/video/access',{method:'POST',cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:account.accountId,sessionToken:account.sessionToken})});
       const result=await response.json();
       if(!usable()||identity()?.accountId!==account.accountId||flow!==voiceFlow)return;
-      videoAllowed=response.ok&&result.allowed===true;panel.querySelector('.nexa-video-launch').hidden=!videoAllowed;
+      videoAllowed=response.ok&&result.allowed===true;videoVoices=Array.isArray(result.voices)?result.voices:['meera'];panel.querySelector('.nexa-video-launch').hidden=!videoAllowed;updateControls();
     }catch{}
+  }
+  function setVideoFilled(filled){
+    panel.querySelector('.nexa-video-preview').classList.toggle('is-filled',filled);
+    const button=panel.querySelector('[data-action="video-fit"]'),label=filled?'Fit whole video':'Fill screen (crop sides)';
+    button.setAttribute('aria-pressed',String(filled));button.setAttribute('aria-label',label);button.setAttribute('title',label);
   }
   async function startVideo(){
     if(!usable()||!videoAllowed||voiceActive||voiceStartPending||controller||dictationActive||pendingAttachment)return;
-    if(bridge?.hasActiveCall?.()){showError('End your current call before starting Mira video.');return;}
+    if(bridge?.hasActiveCall?.()){showError('End your current call before starting video.');return;}
+    const voice=panel.querySelector('#vaisha-voice-select').value==='nilan'?'nilan':'meera',name=voice==='nilan'?'Nilan':'Mira';
+    if(!videoVoices.includes(voice)){showError('Video is not available for this voice yet.');return;}
+    const preview=panel.querySelector('.nexa-video-preview');preview.setAttribute('aria-label',name+' video call');preview.querySelector('strong').textContent=name;preview.querySelector('video').setAttribute('aria-label',name+' live video. Tap to show or hide call controls.');
     input.blur();setInfoOpen(false);panel.querySelector('.vaisha-memory').hidden=true;
     const flow=++voiceFlow;voiceStartPending=true;updateControls();
     try{
-      if(!videoModulePromise)videoModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/nexa-video.js?v=2';script.onload=resolve;script.onerror=()=>{videoModulePromise=null;script.remove();reject(Error('Video preview could not load.'));};document.head.appendChild(script);});
+      if(!videoModulePromise)videoModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/nexa-video.js?v=3';script.onload=resolve;script.onerror=()=>{videoModulePromise=null;script.remove();reject(Error('Video preview could not load.'));};document.head.appendChild(script);});
       await videoModulePromise;if(!usable()||flow!==voiceFlow||document.hidden)return;
       const account=identity();
-      await window.VaultlixNexaVideo.start({credentials:{accountId:account.accountId,sessionToken:account.sessionToken},target:panel.querySelector('.nexa-video-preview video'),canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
+      await window.VaultlixNexaVideo.start({voice,credentials:{accountId:account.accountId,sessionToken:account.sessionToken},target:panel.querySelector('.nexa-video-preview video'),canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{
         const wasActive=videoActive;videoActive=voiceActive=state.active;
         panel.classList.toggle('is-video-call',state.active);
         panel.querySelector('.nexa-video-preview').hidden=!state.active;
@@ -344,7 +355,7 @@
         panel.querySelector('.vaisha-voice-bar').hidden=true;
         panel.querySelector('.nexa-video-call-status').textContent=state.status;
         const mute=panel.querySelector('[data-action="video-mute"]');mute.classList.toggle('is-muted',!!state.muted);mute.setAttribute('aria-pressed',String(!!state.muted));mute.setAttribute('aria-label',state.muted?'Unmute microphone':'Mute microphone');mute.setAttribute('title',state.muted?'Unmute microphone':'Mute microphone');
-        if(state.active&&!wasActive)panel.querySelector('.nexa-video-preview video').focus({preventScroll:true});
+        if(state.active&&!wasActive){setVideoFilled(false);panel.querySelector('.nexa-video-preview video').focus({preventScroll:true});}
         if(!state.active&&usable()){statusLine.textContent=state.status;panel.querySelector('[data-action="video"]').focus({preventScroll:true});}
         updateControls();
       }});
@@ -389,7 +400,9 @@
   }
 
   function updateControls() {
-    panel.querySelector('[data-action="video"]').disabled=voiceStartPending||voiceActive||!!controller||dictationActive||!!pendingAttachment;
+    const videoChoice=panel.querySelector('#vaisha-voice-select').value||'meera';
+    panel.querySelector('[data-action="video"]').textContent=(videoChoice==='nilan'?'Nilan':'Mira')+' video preview';
+    panel.querySelector('[data-action="video"]').disabled=!videoVoices.includes(videoChoice)||voiceStartPending||voiceActive||!!controller||dictationActive||!!pendingAttachment;
     panel.querySelector('#vaisha-voice-select').disabled=voiceStartPending||voiceActive;
     input.disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive;
     panel.querySelector('[data-action="attach"]').disabled = voiceStartPending || !configured || !!controller || voiceActive || dictationActive || readingAttachment;

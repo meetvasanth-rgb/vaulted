@@ -12,7 +12,7 @@ function harness({delayed=false}={}){
  const context={MediaStream,createVideoCallControls:()=>({show(){},destroy(){}}),AvatarSession,consumeSession:async()=>({url:'wss://runway',token:'ephemeral'}),AvatarEvent:{AvatarVideoReady:'video',AvatarAudioReady:'audio',AvatarSpeechStarted:'speak',AvatarSpeechEnded:'listen',Error:'error',StateChanged:'state'},window:{VaultlixAndroid:{setNexaScreenAwake:v=>native.push(v)},addEventListener:(e,fn)=>events[e]=fn},document,navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[{stop(){tracksStopped++;}}]})}},crypto:require('node:crypto').webcrypto,AbortSignal,setInterval:fn=>{const id=intervals.size+1;intervals.set(id,fn);return id;},clearInterval:id=>intervals.delete(id),fetch:async(url,opts)=>{requests.push({url,opts});return {ok:true,json:async()=>({sessionId:'id',sessionKey:'key'})};}};
  vm.runInNewContext(fs.readFileSync(require.resolve('../client/nexa-video-entry.js'),'utf8').replace(/^import .*?;\n/gm,''),context);
  const api=context.window.VaultlixNexaVideo;
- return {api,target,states,requests,native,events,document,intervals,get live(){return live;},get ended(){return ended;},get tracksStopped(){return tracksStopped;},finish:()=>finish(),start:()=>api.start({credentials:{accountId:'account',sessionToken:'token'},target,canContinue:()=>!document.hidden,onState:s=>states.push(s)})};
+ return {api,target,states,requests,native,events,document,intervals,get live(){return live;},get ended(){return ended;},get tracksStopped(){return tracksStopped;},finish:()=>finish(),start:(voice='meera')=>api.start({voice,credentials:{accountId:'account',sessionToken:'token'},target,canContinue:()=>!document.hidden,onState:s=>states.push(s)})};
 }
 test('video has one audible player, disables the camera, and closes mic and session on End',async()=>{
  const h=harness();await h.start();assert.equal(h.tracksStopped,1);assert.equal(h.states.at(-1).active,true);await h.api.mute();assert.equal(h.states.at(-1).muted,true);h.api.resume();h.api.end();assert.equal(h.native.at(-1),false);assert.equal(h.intervals.size,0);assert.equal(h.ended,1);assert.ok(h.requests.at(-1).url.endsWith('/end'));assert.equal(h.requests.at(-1).opts.keepalive,true);
@@ -29,3 +29,5 @@ test('audio and video use the same playback stream; replacement tracks do not ac
  h.live.handlers.video(video);h.live.handlers.audio(audio);assert.deepEqual(h.target.srcObject.getTracks(),[video,audio]);
  h.live.handlers.audio(newAudio);assert.deepEqual(h.target.srcObject.getTracks(),[video,newAudio]);h.api.end();assert.equal(h.target.srcObject,null);
 });
+
+test('Nilan selection is sent to the authenticated video route and shown in call status',async()=>{const h=harness();await h.start('nilan');assert.equal(JSON.parse(h.requests[0].opts.body).voice,'nilan');assert.equal(h.states.at(-1).status,'Connected · Speak to Nilan');h.live.handlers.speak();assert.equal(h.states.at(-1).status,'Nilan is speaking…');h.api.end();});

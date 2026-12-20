@@ -61,7 +61,7 @@ body.vaisha-open{overflow:hidden}
  .nexa-video-launch{padding:0 16px 8px;text-align:center}.nexa-video-launch button{border:1px solid #DAC8D0;border-radius:18px;background:#6B253F;color:white;padding:9px 16px;font:600 14px Inter,sans-serif}
 .vaisha-panel.is-video-call > :not(.nexa-video-preview){display:none!important}
 .nexa-video-preview{position:absolute;inset:0;z-index:10;overflow:hidden;background:#171216;color:white;touch-action:manipulation}
-.nexa-video-preview video{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 50%;outline:none}
+.nexa-video-preview video{display:block;width:100%;height:100%;object-fit:contain;object-position:50% 50%;outline:none}
 .nexa-video-preview video:focus-visible{outline:2px solid white;outline-offset:-4px}
 .nexa-video-call-top{position:absolute;inset:0 0 auto;padding:calc(env(safe-area-inset-top) + 24px) 20px 52px;text-align:center;background:linear-gradient(#0009,transparent);pointer-events:none;transition:opacity .2s}
 .nexa-video-call-top strong{display:block;font-size:26px;font-weight:600}.nexa-video-call-status{display:block;font-size:14px;margin-top:6px}.nexa-video-call-top small{display:block;font-size:11px;opacity:.8;margin-top:5px}
@@ -72,3 +72,6 @@ body.vaisha-open{overflow:hidden}
 .nexa-video-call-controls .vaisha-mute-slash{display:none}.nexa-video-call-controls .is-muted{background:white;color:#482134}.nexa-video-call-controls .is-muted .vaisha-mute-slash{display:block}
 .nexa-video-preview.controls-hidden [data-video-overlay]{opacity:0;visibility:hidden;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.nexa-video-preview [data-video-overlay]{transition:none}}
+
+.nexa-video-preview.is-filled video{object-fit:cover}
+@media(max-width:360px){.nexa-video-call-controls{gap:12px}.nexa-video-call-controls button{width:52px;height:52px;padding:13px}}

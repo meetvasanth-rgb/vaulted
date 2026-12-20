@@ -2,22 +2,24 @@ import {AvatarSession,consumeSession,AvatarEvent} from '@runwayml/avatars';
 import {createVideoCallControls} from './nexa-video-controls.js';
 let current=null;
 function awake(active){try{window.VaultlixAndroid?.setNexaScreenAwake?.(active);}catch{}try{window.webkit?.messageHandlers?.vaultlixCall?.postMessage({action:'nexaScreenAwake',active});}catch{}}
-function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId}),signal:keepalive?undefined:AbortSignal.timeout(action==='start'?115000:15000)});}
+function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId,voice:s.voice}),signal:keepalive?undefined:AbortSignal.timeout(action==='start'?115000:15000)});}
 function end(status='Video preview ended'){
  const s=current;if(!s)return;current=null;clearInterval(s.guard);clearInterval(s.heartbeat);clearInterval(s.awakeGuard);awake(false);s.controls?.destroy();
  Promise.resolve(s.live?.end()).catch(()=>{});void post(s,'end',true).catch(()=>{});
  s.target.pause();s.target.srcObject=null;s.stream=null;if(s.audio){s.audio.pause();s.audio.srcObject=null;s.audio.remove();}s.onState({active:false,status});
 }
-async function start({credentials,target,canContinue,onState}){
+async function start({credentials,target,canContinue,onState,voice='meera'}){
  if(current)return;
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Video preview is not supported on this device.');
- const s=current={credentials,target,canContinue,onState,previewId:crypto.randomUUID(),muted:false};
+ if(!['meera','nilan'].includes(voice))throw Error('Choose Mira or Nilan.');
+ const name=voice==='nilan'?'Nilan':'Mira';
+ const s=current={credentials,target,canContinue,onState,voice,previewId:crypto.randomUUID(),muted:false};
  const update=status=>{if(current===s)onState({active:true,status,muted:s.muted});};
  s.controls=createVideoCallControls(target.closest('.nexa-video-preview'));
  target.muted=false;
  awake(true);s.awakeGuard=setInterval(()=>{if(current===s)awake(true);},10000);
  s.guard=setInterval(()=>{if(current===s&&!canContinue())end();},500);
- update('Preparing Mira video…');
+ update('Preparing '+name+' video…');
  try{
   // Prompt while the user gesture is fresh. The SDK owns the eventual call track.
   const mic=await navigator.mediaDevices.getUserMedia({audio:true,video:false});mic.getTracks().forEach(t=>t.stop());
@@ -36,13 +38,13 @@ async function start({credentials,target,canContinue,onState}){
   const bindTrack=track=>{if(current!==s)return;for(const prior of s.stream.getTracks()){if(prior.kind===track.kind)s.stream.removeTrack(prior);}s.stream.addTrack(track);target.play().catch(()=>{});};
   live.on(AvatarEvent.AvatarVideoReady,bindTrack);live.on(AvatarEvent.AvatarAudioReady,bindTrack);
   s.audio=document.createElement('audio');s.audio.autoplay=true;s.audio.muted=true;s.audio.hidden=true;live.attachAudio(s.audio);
-  live.on(AvatarEvent.AvatarSpeechStarted,()=>update('Mira is speaking…'));
+  live.on(AvatarEvent.AvatarSpeechStarted,()=>update(name+' is speaking…'));
   live.on(AvatarEvent.AvatarSpeechEnded,()=>update(s.muted?'Microphone muted':'Listening…'));
   live.on(AvatarEvent.Error,()=>{if(current===s)end('Video connection interrupted. Please try again.');});
   live.on(AvatarEvent.StateChanged,state=>{if(current===s&&['ended','error'].includes(state))end();});
   await live._connect(grant.url,grant.token,{audio:true,video:false});
   if(current!==s||!canContinue()){await live.end();void post(s,'end',true).catch(()=>{});return;}
-  update('Connected · Speak to Mira');
+  update('Connected · Speak to '+name);
  }catch(error){if(current===s)end(error.name==='NotAllowedError'?'Microphone permission was not granted.':error.message||'Video could not connect.');}
  finally{if(current===s&&!canContinue())end();}
 }

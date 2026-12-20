@@ -5,7 +5,7 @@ function fixture(overrides={}){
  const calls=[];let voice='mira',granted=true;
  const service=createNexaVideo({runwayKey:'secret',avatarId:'avatar',agentId:'agent',elevenKey:'eleven-secret',miraVoiceId:'mira',authenticate:(i,t)=>i===id&&t==='token',authorize:async()=>granted,eligible:i=>i===id,rateLimited:async()=>false,sleep:async()=>{},fetchImpl:async(url,opts={})=>{
   calls.push({url,opts});let body={};
-  if(url.includes('/agents/'))body={conversation_config:{tts:{voice_id:voice,agent_output_audio_format:'pcm_16000'},asr:{user_input_audio_format:'pcm_16000'}},platform_settings:{auth:{enable_auth:true}}};
+  if(url.includes('/agents/'))body={conversation_config:{tts:{voice_id:url.includes('/agents/nilan-agent')&&voice==='mira'?'nilan':voice,agent_output_audio_format:'pcm_16000'},asr:{user_input_audio_format:'pcm_16000'}},platform_settings:{auth:{enable_auth:true}}};
   else if(url.includes('get-signed-url'))body={signed_url:'wss://private-voice-url'};
   else if(opts.method==='POST')body={id:'provider-session'};
   else if(opts.method!=='DELETE')body={status:'READY',sessionKey:'short-lived-key'};
@@ -20,7 +20,7 @@ test('video requires an authenticated eligible account with a live voice grant',
  }
 });
 test('access is checked without creating a paid session; changed identity data cannot bypass it',async()=>{
- const h=fixture();assert.deepEqual((await h.request('access')).body,{allowed:true});assert.equal((await h.request('start',{accountId:'b'.repeat(64)})).status,401);assert.equal(h.calls.length,0);
+ const h=fixture();assert.deepEqual((await h.request('access')).body,{allowed:true,voices:['meera']});assert.equal((await h.request('start',{accountId:'b'.repeat(64)})).status,401);assert.equal(h.calls.length,0);
 });
 test('only the verified Mira bridge is used; keys and signed URL never reach the browser',async()=>{
  const h=fixture();const r=await h.request('start');assert.equal(r.status,200);assert.deepEqual(r.body,{sessionId:'provider-session',sessionKey:'short-lived-key',baseUrl:'https://api.dev.runwayml.com'});
@@ -53,3 +53,16 @@ test('empty or invalid preview settings never grant access; account lookups rema
  let found;const empty=createPreviewEligibility({numbers:'*, invalid, 123',findAccount:()=>({accountId:'anyone'})});assert.equal(empty('anyone'),false);
  const eligible=createPreviewEligibility({legacyNumber:'3375856378',findAccount:()=>found});assert.equal(eligible('new'),false);found={accountId:'new'};assert.equal(eligible('new'),true);
 });
+
+test('Nilan uses his own verified voice agent and portrait, with no change to Mira routing',async()=>{
+ const h=fixture({nilanAgentId:'nilan-agent',nilanAvatarId:'nilan-avatar',nilanVoiceId:'nilan'});
+ assert.deepEqual((await h.request('access')).body,{allowed:true,voices:['meera','nilan']});
+ const r=await h.request('start',{voice:'nilan'});assert.equal(r.status,200);
+ assert.ok(h.calls[0].url.endsWith('/agents/nilan-agent'));assert.ok(h.calls[1].url.endsWith('agent_id=nilan-agent'));
+ const body=JSON.parse(h.calls.find(c=>c.opts.method==='POST').opts.body);assert.equal(body.avatar.avatarId,'nilan-avatar');assert.equal(body.integration.type,'elevenlabs');
+ await h.request('end');h.calls.length=0;assert.equal((await h.request('start',{voice:'meera'})).status,200);assert.ok(h.calls[0].url.endsWith('/agents/agent'));await h.service.close();
+});
+test('unknown or unconfigured video choices never fall back to a different voice',async()=>{
+ const h=fixture();for(const voice of ['other','__proto__',{},'nilan']){const r=await h.request('start',{voice});assert.ok([400,503].includes(r.status));}assert.equal(h.calls.length,0);
+});
+test('Nilan fails closed if his provider voice changes',async()=>{const h=fixture({nilanAgentId:'nilan-agent',nilanAvatarId:'nilan-avatar',nilanVoiceId:'nilan'});h.setVoice('unexpected');assert.equal((await h.request('start',{voice:'nilan'})).status,502);assert.equal(h.calls.some(c=>c.opts.method==='POST'),false);await h.service.close();});
