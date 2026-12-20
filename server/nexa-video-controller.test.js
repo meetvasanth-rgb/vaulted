@@ -39,3 +39,7 @@ test('saved context is sent only on Start, and final video text is saved before 
  h.context.fetch=async(url,opts)=>{h.requests.push({url,opts});return {ok:true,json:async()=>url.endsWith('/end')?{events:[{cursor:1,role:'user',message:'Call me Ammu',event_id:1}]}:{sessionId:'id',sessionKey:'key'}};};
  await h.start('nilan',{memory:'saved-context',onTranscript:e=>recorded.push(e),onMemoryFinish:()=>finished=true});assert.equal(JSON.parse(h.requests[0].opts.body).memory,'saved-context');h.api.end();await h.api.waitForEnd();assert.equal(recorded[0].message,'Call me Ammu');assert.equal(finished,true);assert.equal(JSON.parse(h.requests.at(-1).opts.body).memory,undefined);
 });
+
+test('typed video messages target the current preview and preserve session memory boundaries',async()=>{
+ const h=harness();await h.start('nilan',{memory:'initial context'});await h.api.sendText(' Continue our plan ');const req=h.requests.at(-1),body=JSON.parse(req.opts.body);assert.ok(req.url.endsWith('/message'));assert.equal(body.text,'Continue our plan');assert.equal(body.voice,'nilan');assert.equal(body.memory,undefined);assert.ok(body.previewId);h.api.end();await assert.rejects(h.api.sendText('after end'));
+});

@@ -1,7 +1,7 @@
 // Live audio is handled by the official ElevenLabs SDK. Credentials are sent
 // only to Vaultlix's relay in its first message, never in a URL or to ElevenLabs.
 export function createVoiceController(Conversation){
-  let current=null;
+  let current=null,closing=null;
   function keepScreenAwake(active){
     try{window.VaultlixAndroid?.setNexaScreenAwake?.(active);}catch(_){}
     try{window.webkit?.messageHandlers?.vaultlixCall?.postMessage({action:'nexaScreenAwake',active});}catch(_){}
@@ -10,7 +10,7 @@ export function createVoiceController(Conversation){
     const s=current;if(!s)return;current=null;
     clearTimeout(s.connectTimer);clearInterval(s.guard);clearInterval(s.awakeGuard);keepScreenAwake(false);
     // The pinned SDK build closes pending handshakes and releases late mic tracks on abort.
-    s.abort.abort();Promise.resolve(s.conversation?.endSession()).catch(()=>{});
+    s.abort.abort();const cleanup=Promise.resolve(s.conversation?.endSession()).catch(()=>{});closing=cleanup;cleanup.finally(()=>{if(closing===cleanup)closing=null;});
     s.onState({active:false,status:reason});
   }
   async function start({credentials,onState,canContinue,voice='meera',memory='',onTranscript=()=>{}}){
@@ -41,9 +41,10 @@ export function createVoiceController(Conversation){
       s.conversation=conversation;
     }catch(error){if(current===s)end(error.name==='NotAllowedError'?'Microphone permission was not granted.':error.name==='NotFoundError'?'No microphone was found.':error.closeReason||'Voice could not connect. Please try again.');}
   }
+  function sendText(text){const s=current;if(!s?.conversation||typeof text!=='string'||!text.trim()||text.length>4000)return false;s.conversation.sendUserMessage(text.trim());return true;}
   function mute(){const s=current;if(!s?.conversation)return;s.muted=!s.muted;s.conversation.setMicMuted(s.muted);s.onState({active:true,muted:s.muted,status:s.muted?'Microphone muted':'Listening…'});}
   function resume(){Promise.resolve(current?.conversation?.setVolume({volume:1})).catch(()=>{});}
   document.addEventListener('visibilitychange',()=>{if(document.hidden)end('Voice ended while the app was in the background');});
   window.addEventListener('pagehide',()=>end());
-  return {start,end,mute,resume};
+  return {start,end,mute,resume,sendText,waitForEnd:()=>closing||Promise.resolve()};
 }

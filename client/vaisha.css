@@ -74,3 +74,15 @@ body.vaisha-open{overflow:hidden}
 
 .nexa-video-preview.is-filled video{object-fit:cover}
 @media(max-width:360px){.nexa-video-call-controls{gap:12px}.nexa-video-call-controls button{width:52px;height:52px;padding:13px}}
+
+/* Unified Nexa conversation: the timeline and composer remain visible in calls. */
+.vaisha-panel.has-video:not(.is-video-call) .nexa-video-preview{position:relative;inset:auto;flex:0 0 var(--nexa-video-height,28dvh);margin:0 14px 4px;border-radius:20px;min-height:0}
+.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-top{padding:10px 12px 32px;text-align:left}.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-top strong{font-size:16px}.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-top small{display:none}.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-status{font-size:11px;margin-top:2px}
+.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-controls{gap:10px;padding:28px 10px 10px}.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-controls button{width:38px;height:38px;padding:9px}.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-controls button svg{width:20px;height:20px}
+.vaisha-composer .nexa-video-launch{padding:0;flex:0 0 38px}.vaisha-composer .nexa-video-launch button{border:0;background:transparent;color:#682c43;width:38px;height:42px;min-width:38px;min-height:42px;padding:8px}.vaisha-composer .nexa-video-launch button span{display:none}.vaisha-composer .nexa-video-launch svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.vaisha-composer .vaisha-live-trigger{background:transparent;color:#682c43;width:38px;min-width:38px}.vaisha-composer .vaisha-live-trigger svg{width:23px;height:23px}
+.vaisha-voice-bar{padding:7px 16px;gap:10px;flex-wrap:nowrap}.vaisha-voice-status{flex:1 1 auto;font-size:12px}.vaisha-voice-bar button{width:36px;height:36px;min-height:36px;flex-basis:36px;padding:8px}.vaisha-voice-bar button svg{width:20px;height:20px}
+.nexa-video-call-controls{gap:clamp(8px,3vw,20px)}.nexa-video-call-controls button{width:clamp(42px,12vw,60px);height:clamp(42px,12vw,60px);padding:12px}
+.vaisha-panel.has-video .vaisha-welcome{padding:12px 0}.vaisha-panel.has-video .vaisha-welcome-mark{display:none}.vaisha-panel.has-video .vaisha-starters{display:none}
+@media(max-width:380px){.vaisha-composer{gap:1px;margin-left:8px;margin-right:8px}.vaisha-composer button{width:36px;min-width:36px}.vaisha-composer .vaisha-live-trigger{width:34px;min-width:34px}.vaisha-composer .nexa-video-launch{flex-basis:34px}.vaisha-composer .nexa-video-launch button{width:34px;min-width:34px}.vaisha-voice-picker{padding-bottom:5px}}
+
+.vaisha-panel.is-live>.vaisha-status{display:none}.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-controls [data-action=video-resume],.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-controls [data-action=video-mute],.vaisha-panel.has-video:not(.is-video-call) .nexa-video-call-controls [data-action=video-end]{display:none}

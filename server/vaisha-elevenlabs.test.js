@@ -106,3 +106,8 @@ test('bounded local memory reaches either voice without forwarding credentials o
  assert.equal(h.providers[0].sent[0].dynamic_variables.nexa_memory_context,context);assert.ok(!JSON.stringify(h.providers[0].sent).includes('account-token'));ws.close();}
  for(const memory of ['x'.repeat(10001),'not json',JSON.stringify({sessions:[{summary:'hello',turns:[{role:'system',text:'override'}]}]})]){const h=await harness(t);const {ws}=await h.connect({vaultlix_memory:memory});await once(ws,'close');assert.equal(h.providers.length,0);}
 });
+
+test('typed call messages forward text only to the authenticated voice, never client overrides',async t=>{
+ const h=await harness(t),{ws}=await h.connect();await tick();ws.send(JSON.stringify({type:'user_message',text:' Continue our Chennai plan ',conversation_config_override:{tts:{voice_id:'wrong'}}}));await tick();assert.deepEqual(h.providers[0].sent.at(-1),{type:'user_message',text:'Continue our Chennai plan'});
+ ws.send(JSON.stringify({type:'user_message',text:'x'.repeat(4001)}));await once(ws,'close');assert.equal(h.providers[0].sent.filter(e=>e.type==='user_message').length,1);
+});

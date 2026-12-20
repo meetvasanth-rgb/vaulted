@@ -51,7 +51,7 @@ function createVideoMemoryRelay({origin,WebSocketImpl=WebSocket,guardMs=15000,ti
    });
   }};
   tickets.set(token,ticket);
-  return {url:base.href,close,eventsSince(cursor=0){return events.filter(e=>e.cursor>(Number.isSafeInteger(cursor)&&cursor>=0?cursor:0));}};
+  return {url:base.href,close,sendText(text){if(ended||!ready||upstream?.readyState!==WebSocket.OPEN||upstream.bufferedAmount>512*1024||typeof text!=='string'||!text.trim()||text.length>4000)return false;upstream.send(JSON.stringify({type:'user_message',text:text.trim()}));return true;},eventsSince(cursor=0){return events.filter(e=>e.cursor>(Number.isSafeInteger(cursor)&&cursor>=0?cursor:0));}};
  }
  async function upgrade(req,socket,head){
   let token;try{token=new URL(req.url,'http://relay').searchParams.get('ticket');}catch{socket.destroy();return;}

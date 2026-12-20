@@ -394,3 +394,9 @@ test('confirmed voice transcript submits automatically without requiring another
  vm.runInContext("(()=>{"+body+"})()",c);assert.equal(input.value,'A spoken question');assert.equal(calls,1);
  c.usable=()=>false;vm.runInContext("(()=>{"+body+"})()",c);assert.equal(calls,1);
 });
+
+test('selected companion and bounded shared memory accompany text replies without changing the provider',async t=>{
+ const h=await server(t),memory=JSON.stringify({preferences:{addressAs:'Ammu'},sessions:[{summary:'Planning Chennai tomorrow',turns:[]}]});
+ const r=await h.post(request({companion:'nilan',memory}));assert.equal(r.status,200);await r.text();const body=JSON.parse(h.calls[0].opts.body);assert.match(body.instructions,/companion name in this conversation is Nilan/);assert.match(body.instructions,/Ammu/);assert.match(body.instructions,/Planning Chennai tomorrow/);assert.equal(body.store,false);assert.match(h.calls[0].url,/api.openai.com/);
+ const before=h.calls.length;for(const extra of [{memory:'not-json'},{memory:JSON.stringify({sessions:[],preferences:{addressAs:'x'.repeat(61)}})},{companion:'custom-prompt'}]){const denied=await h.post(request(extra));assert.equal(denied.status,400);await denied.text();}assert.equal(h.calls.length,before);
+});

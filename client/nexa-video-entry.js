@@ -2,7 +2,7 @@ import {AvatarSession,consumeSession,AvatarEvent} from '@runwayml/avatars';
 import {createVideoCallControls} from './nexa-video-controls.js';
 let current=null,closing=null;
 function awake(active){try{window.VaultlixAndroid?.setNexaScreenAwake?.(active);}catch{}try{window.webkit?.messageHandlers?.vaultlixCall?.postMessage({action:'nexaScreenAwake',active});}catch{}}
-function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId,voice:s.voice,transcriptCursor:s.cursor,...(action==='start'?{memory:s.memory}:{})}),signal:AbortSignal.timeout(action==='start'?115000:15000)});}
+function post(s,action,keepalive=false,extra={}){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId,voice:s.voice,transcriptCursor:s.cursor,...extra,...(action==='start'?{memory:s.memory}:{})}),signal:AbortSignal.timeout(action==='start'?115000:15000)});}
 function collect(s,data){for(const event of data?.events||[]){if(!Number.isSafeInteger(event.cursor)||event.cursor<=s.cursor)continue;s.cursor=event.cursor;s.onTranscript(event);}}
 function end(status='Video preview ended'){
  const s=current;if(!s)return;current=null;clearInterval(s.guard);clearInterval(s.heartbeat);clearInterval(s.awakeGuard);awake(false);s.controls?.destroy();
@@ -51,8 +51,9 @@ async function start({credentials,target,canContinue,onState,voice='meera',memor
  }catch(error){if(current===s)end(error.name==='NotAllowedError'?'Microphone permission was not granted.':error.message||'Video could not connect.');}
  finally{if(current===s&&!canContinue())end();}
 }
+async function sendText(text){const s=current;if(!s?.live||typeof text!=='string'||!text.trim()||text.length>4000)throw Error('Wait until the video connects, then send again.');const r=await post(s,'message',false,{text:text.trim()});const data=await r.json();if(!r.ok||current!==s)throw Error(data.error||'Message could not be sent.');return true;}
 async function mute(){const s=current;if(!s?.live)return;try{await s.live.mic.toggle();if(current!==s)return;s.muted=!s.live.mic.isEnabled;s.onState({active:true,muted:s.muted,status:s.muted?'Microphone muted':'Listening…'});}catch{if(current===s)end('Microphone could not be changed.');}}
 function resume(){const s=current;if(!s)return;s.target.play().catch(()=>{});s.controls?.show();}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)end('Video ended while the app was in the background');});
 window.addEventListener('pagehide',()=>end());
-window.VaultlixNexaVideo={start,end,mute,resume,waitForEnd:()=>closing||Promise.resolve()};
+window.VaultlixNexaVideo={start,end,mute,resume,sendText,waitForEnd:()=>closing||Promise.resolve()};

@@ -40,6 +40,14 @@ function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,nilan
         if(current)await stop(current);
         return reply(res,403,{error:'This video preview is not enabled for your account.'});
       }
+      if(path==='/api/vaisha/video/message'){
+        if(!current||current.previewId!==previewId||current.cancelled)return reply(res,410,{error:'Video conversation ended.'});
+        if(typeof data.text!=='string'||!data.text.trim()||data.text.length>4000)return reply(res,400,{error:'Send a shorter message.'});
+        if(await rateLimited('nexa-video-text:'+accountId,30,60000))return reply(res,429,{error:'Please wait before sending another message.'});
+        if(!authenticate(accountId,data.sessionToken)||!await available(accountId,current.voice))return reply(res,403,{error:'Video access changed.'});
+        if(!current.bridge?.sendText(data.text))return reply(res,409,{error:'Wait until the video connects, then send again.'});
+        return reply(res,200,{ok:true});
+      }
       if(path==='/api/vaisha/video/heartbeat'){
         if(!current||current.previewId!==previewId||current.cancelled)return reply(res,410,{error:'Video preview ended.'});
         schedule(current,45000);return reply(res,200,{ok:true,...(memoryRelay?transcript(current,data):{})});

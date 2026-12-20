@@ -29,3 +29,8 @@ test('tickets are single-use and revoking the account closes the voice connectio
  const closed=new Promise(r=>client.once('close',r));h.revoke();await closed;assert.equal(h.upstreams[0].readyState,3);
 });
 test('unapproved upstream URLs cannot receive memory',t=>{const relay=createVideoMemoryRelay({origin:'https://vaultlix.com'});assert.throws(()=>relay.issue({signedUrl:'wss://example.com/private',voiceId:'voice',memory:'private',valid:async()=>true}));relay.close();});
+
+test('typed video messages require a ready active relay and contain only user text',async t=>{
+ const h=await setup(t);assert.equal(h.ticket.sendText('not connected'),false);const client=new WebSocket(h.ticket.url);await once(client,'open');while(!h.upstreams[0]?.sent.length)await new Promise(r=>setImmediate(r));const up=h.upstreams[0];assert.equal(h.ticket.sendText('not ready'),false);up.emit('message',Buffer.from(JSON.stringify({type:'conversation_initiation_metadata'})));
+ assert.equal(h.ticket.sendText(' Continue our plan '),true);assert.deepEqual(up.sent.at(-1),{type:'user_message',text:'Continue our plan'});assert.equal(h.ticket.sendText('x'.repeat(4001)),false);h.ticket.close();assert.equal(h.ticket.sendText('after ending'),false);
+});

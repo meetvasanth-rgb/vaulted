@@ -77,3 +77,13 @@ test('video memory is validated before provider access and only a one-use relay 
 });
 
 test('video memory is never sent to an agent that enables recording or retention',async()=>{let calls=0;const h=fixture({relayOrigin:'https://vaultlix.com',fetchImpl:async()=>{calls++;return {ok:true,json:async()=>({conversation_config:{tts:{voice_id:'mira',agent_output_audio_format:'pcm_16000'},asr:{user_input_audio_format:'pcm_16000'}},platform_settings:{auth:{enable_auth:true},privacy:{record_voice:true,retention_days:30}}})};}});assert.equal((await h.request('start',{memory:JSON.stringify({sessions:[]})})).status,502);assert.equal(calls,1);await h.service.close();});
+
+test('typed video messages require the matching session and never start a paid session',async()=>{
+ const h=fixture();assert.equal((await h.request('message',{text:'hello'})).status,410);assert.equal(h.calls.length,0);
+ await h.request('start');const count=h.calls.length;
+ assert.equal((await h.request('message',{text:'hello',previewId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'})).status,410);
+ assert.equal((await h.request('message',{text:'x'.repeat(4001)})).status,400);
+ // Without a ready relay, the typed draft remains with the client for retry.
+ assert.equal((await h.request('message',{text:'hello'})).status,409);assert.equal(h.calls.length,count);
+ h.revoke();assert.equal((await h.request('message',{text:'hello'})).status,403);await h.service.close();
+});

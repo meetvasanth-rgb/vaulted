@@ -108,6 +108,14 @@ function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P
       if(upstream?.bufferedAmount>MAX_BUFFER)return stop('Voice connection is too slow. Please try again.');
       if(upstream?.readyState!==WebSocket.OPEN)return;
       if(typeof message.user_audio_chunk==='string'&&message.user_audio_chunk.length<=48000&&/^[A-Za-z0-9+/]*={0,2}$/.test(message.user_audio_chunk))upstream.send(JSON.stringify({user_audio_chunk:message.user_audio_chunk}));
+      else if(message.type==='user_message'&&typeof message.text==='string'&&message.text.trim()&&message.text.length<=4000){
+        try{
+          if(await rateLimited(`nexa-voice-text:${accountId}`,30,60000))return stop('Please wait before sending another message.');
+          if(ended||upstream?.readyState!==WebSocket.OPEN)return;
+          if(!authenticate(accountId,sessionToken)||!await authorize(accountId))return stop('Voice access was revoked.');
+          if(!ended&&upstream?.readyState===WebSocket.OPEN)upstream.send(JSON.stringify({type:'user_message',text:message.text.trim()}));
+        }catch{return stop('Voice access is temporarily unavailable.');}
+      }
       else if(message.type==='user_activity')upstream.send(JSON.stringify({type:'user_activity'}));
       else if(message.type!=='pong')stop('Voice connection could not be prepared.');
     });

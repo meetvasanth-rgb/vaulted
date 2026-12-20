@@ -64,3 +64,9 @@ test('backgrounding ends the foreground microphone and restores normal display l
  h.context.window.VaultlixAndroid={setNexaScreenAwake:value=>calls.push(value)};
  await h.api.start(h.options);h.context.document.hidden=true;h.listeners.visibilitychange();assert.equal(ended,true);assert.deepEqual(calls,[true,false]);
 });
+
+test('typed messages use the active managed conversation and ending awaits microphone cleanup',async()=>{
+ const sent=[];let finish;const h=harness({async startSession(){return {sendUserMessage:text=>sent.push(text),endSession:()=>new Promise(r=>finish=r)};}});
+ assert.equal(h.api.sendText('before connecting'),false);await h.api.start(h.options);assert.equal(h.api.sendText('  Continue our plan  '),true);assert.deepEqual(sent,['Continue our plan']);assert.equal(h.api.sendText('x'.repeat(4001)),false);
+ h.api.end();let closed=false;const p=h.api.waitForEnd().then(()=>closed=true);await Promise.resolve();assert.equal(closed,false);assert.equal(h.api.sendText('after end'),false);finish();await p;assert.equal(closed,true);
+});
