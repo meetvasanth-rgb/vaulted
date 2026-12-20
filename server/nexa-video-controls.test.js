@@ -10,5 +10,7 @@ test('controls auto-hide, tap reveals them, and End/mute taps keep them visible'
  const h=harness();h.tick();assert.ok(h.classes.has('controls-hidden'));assert.equal(h.overlays[0].inert,true);h.tap();assert.equal(h.classes.has('controls-hidden'),false);assert.equal(h.overlays[0].inert,false);h.tap(true);assert.equal(h.classes.has('controls-hidden'),false);h.controls.destroy();assert.equal(h.timers.size,0);
 });
 test('keyboard-focused call controls never disappear mid-interaction',()=>{
- const h=harness();h.document.activeElement='button';h.tick();assert.equal(h.classes.has('controls-hidden'),false);h.document.activeElement=null;h.tick();assert.equal(h.classes.has('controls-hidden'),true);h.controls.destroy();assert.equal(Object.keys(h.events).length,0);assert.equal(h.overlays[0].inert,false);
+ const h=harness();h.document.activeElement='button';h.events.keydown({target:{tagName:'BUTTON'},key:'Tab'});h.tick();assert.equal(h.classes.has('controls-hidden'),false);h.document.activeElement=null;h.tick();assert.equal(h.classes.has('controls-hidden'),true);h.controls.destroy();assert.equal(Object.keys(h.events).length,0);assert.equal(h.overlays[0].inert,false);
 });
+
+test('touch-focused buttons still auto-hide; pointer focus does not cancel a reveal tap',()=>{const h=harness();h.events.pointerdown();h.document.activeElement='button';h.tap(true);h.tick();assert.equal(h.classes.has('controls-hidden'),true);h.events.focusin();h.tap();assert.equal(h.classes.has('controls-hidden'),false);h.controls.destroy();});
