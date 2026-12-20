@@ -1,11 +1,11 @@
 import {AvatarSession,consumeSession,AvatarEvent} from '@runwayml/avatars';
 import {createVideoCallControls} from './nexa-video-controls.js';
-let current=null;
+let current=null,closing=null;
 function awake(active){try{window.VaultlixAndroid?.setNexaScreenAwake?.(active);}catch{}try{window.webkit?.messageHandlers?.vaultlixCall?.postMessage({action:'nexaScreenAwake',active});}catch{}}
-function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId,voice:s.voice}),signal:keepalive?undefined:AbortSignal.timeout(action==='start'?115000:15000)});}
+function post(s,action,keepalive=false){return fetch('/api/vaisha/video/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',keepalive,headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.credentials,previewId:s.previewId,voice:s.voice}),signal:AbortSignal.timeout(action==='start'?115000:15000)});}
 function end(status='Video preview ended'){
  const s=current;if(!s)return;current=null;clearInterval(s.guard);clearInterval(s.heartbeat);clearInterval(s.awakeGuard);awake(false);s.controls?.destroy();
- Promise.resolve(s.live?.end()).catch(()=>{});void post(s,'end',true).catch(()=>{});
+ const cleanup=Promise.allSettled([Promise.resolve(s.live?.end()),post(s,'end',true)]);closing=cleanup;cleanup.finally(()=>{if(closing===cleanup)closing=null;});
  s.target.pause();s.target.srcObject=null;s.stream=null;if(s.audio){s.audio.pause();s.audio.srcObject=null;s.audio.remove();}s.onState({active:false,status});
 }
 async function start({credentials,target,canContinue,onState,voice='meera'}){
@@ -13,6 +13,7 @@ async function start({credentials,target,canContinue,onState,voice='meera'}){
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Video preview is not supported on this device.');
  if(!['meera','nilan'].includes(voice))throw Error('Choose Mira or Nilan.');
  const name=voice==='nilan'?'Nilan':'Mira';
+ const previousClose=closing;
  const s=current={credentials,target,canContinue,onState,voice,previewId:crypto.randomUUID(),muted:false};
  const update=status=>{if(current===s)onState({active:true,status,muted:s.muted});};
  s.controls=createVideoCallControls(target.closest('.nexa-video-preview'));
@@ -24,6 +25,7 @@ async function start({credentials,target,canContinue,onState,voice='meera'}){
   // Prompt while the user gesture is fresh. The SDK owns the eventual call track.
   const mic=await navigator.mediaDevices.getUserMedia({audio:true,video:false});mic.getTracks().forEach(t=>t.stop());
   if(current!==s||!canContinue())return;
+  if(previousClose){update('Closing the previous video…');await previousClose;if(current!==s||!canContinue())return;update('Preparing '+name+' video…');}
   const response=await post(s,'start');const connection=await response.json();
   if(!response.ok)throw Error(connection.error||'Video could not start.');
   if(current!==s||!canContinue()){void post(s,'end',true).catch(()=>{});return;}

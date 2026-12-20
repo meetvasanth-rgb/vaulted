@@ -344,7 +344,7 @@
     input.blur();setInfoOpen(false);panel.querySelector('.vaisha-memory').hidden=true;
     const flow=++voiceFlow;voiceStartPending=true;updateControls();
     try{
-      if(!videoModulePromise)videoModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/nexa-video.js?v=3';script.onload=resolve;script.onerror=()=>{videoModulePromise=null;script.remove();reject(Error('Video preview could not load.'));};document.head.appendChild(script);});
+      if(!videoModulePromise)videoModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/nexa-video.js?v=4';script.onload=resolve;script.onerror=()=>{videoModulePromise=null;script.remove();reject(Error('Video preview could not load.'));};document.head.appendChild(script);});
       await videoModulePromise;if(!usable()||flow!==voiceFlow||document.hidden)return;
       const account=identity();
       await window.VaultlixNexaVideo.start({voice,credentials:{accountId:account.accountId,sessionToken:account.sessionToken},target:panel.querySelector('.nexa-video-preview video'),canContinue:()=>usable()&&!document.hidden&&!bridge?.hasActiveCall?.(),onState:state=>{

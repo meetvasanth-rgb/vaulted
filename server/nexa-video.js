@@ -19,7 +19,7 @@ function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,nilan
   }
   function schedule(s,delay){clearTimeout(s.timer);s.timer=setTimeout(()=>void stop(s),delay);s.timer.unref?.();}
   function reply(res,status,body){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body));}
-  async function handle({path,method,data,res}){
+  async function handle({path,method,data,res,ip}){
     if(method!=='POST')return reply(res,405,{error:'Use POST.'});
     const accountId=data?.accountId;
     if(!/^[a-f0-9]{64}$/.test(accountId||'')||!authenticate(accountId,data.sessionToken))return reply(res,401,{error:'Sign in again to use Nexa.'});
@@ -46,7 +46,8 @@ function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,nilan
       if(!configured(voice))return reply(res,503,{error:'This video voice is temporarily unavailable.'});
       const profile=profiles[voice];
       if(current)return reply(res,409,{error:'End your current video preview first.'});
-      if(await rateLimited('nexa-video:'+accountId,6,3600000))return reply(res,429,{error:'Please wait before trying another video connection.'});
+      // Approved preview accounts may reconnect without an hourly quota.
+      if(await rateLimited('nexa-video-start-ip:'+String(ip||'unknown'),20,60000)){res.setHeader?.('Retry-After','60');return reply(res,429,{error:'Too many rapid video attempts. Please wait a minute and try again.'});}
       const s={accountId,previewId,voice,cancelled:false,id:null};sessions.set(accountId,s);schedule(s,120000);
       const gone=()=>s.cancelled||res.destroyed;
       try{
