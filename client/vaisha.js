@@ -372,7 +372,7 @@
     const flow=++voiceFlow;voiceStartPending=true;updateControls();
     let videoMemory;
     try{
-      if(!videoModulePromise)videoModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/nexa-video.js?v=6';script.onload=resolve;script.onerror=()=>{videoModulePromise=null;script.remove();reject(Error('Video preview could not load.'));};document.head.appendChild(script);});
+      if(!videoModulePromise)videoModulePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/nexa-video.js?v=7';script.onload=resolve;script.onerror=()=>{videoModulePromise=null;script.remove();reject(Error('Video preview could not load.'));};document.head.appendChild(script);});
       await videoModulePromise;if(!usable()||flow!==voiceFlow||document.hidden)return;
       await window.VaultlixVaishaVoice?.waitForEnd?.();await window.VaultlixNexaVideo.waitForEnd();if(!usable()||flow!==voiceFlow||document.hidden)return;
       const memory=videoMemory=await ensureVoiceMemory();if(!usable()||flow!==voiceFlow||document.hidden)return;

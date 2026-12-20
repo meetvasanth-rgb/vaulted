@@ -34,3 +34,7 @@ test('typed video messages require a ready active relay and contain only user te
  const h=await setup(t);assert.equal(h.ticket.sendText('not connected'),false);const client=new WebSocket(h.ticket.url);await once(client,'open');while(!h.upstreams[0]?.sent.length)await new Promise(r=>setImmediate(r));const up=h.upstreams[0];assert.equal(h.ticket.sendText('not ready'),false);up.emit('message',Buffer.from(JSON.stringify({type:'conversation_initiation_metadata'})));
  assert.equal(h.ticket.sendText(' Continue our plan '),true);assert.deepEqual(up.sent.at(-1),{type:'user_message',text:'Continue our plan'});assert.equal(h.ticket.sendText('x'.repeat(4001)),false);h.ticket.close();assert.equal(h.ticket.sendText('after ending'),false);
 });
+
+test('closed upstreams are observable to heartbeat without exposing transcripts or provider reasons',async t=>{
+ const h=await setup(t),client=new WebSocket(h.ticket.url);assert.equal(h.ticket.isClosed(),false);await once(client,'open');while(!h.upstreams[0]?.sent.length)await new Promise(r=>setImmediate(r));h.upstreams[0].emit('close',1006,Buffer.from('private provider detail'));assert.equal(h.ticket.isClosed(),true);assert.equal(h.ticket.sendText('retry'),false);
+});

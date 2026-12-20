@@ -87,3 +87,9 @@ test('typed video messages require the matching session and never start a paid s
  assert.equal((await h.request('message',{text:'hello'})).status,409);assert.equal(h.calls.length,count);
  h.revoke();assert.equal((await h.request('message',{text:'hello'})).status,403);await h.service.close();
 });
+
+test('heartbeat closes a dead voice bridge and returns final transcript instead of renewing a silent paid session',async()=>{
+ let closed=false,bridgeClosed=0;const events=[{cursor:1,role:'agent',message:'final words'}];
+ const h=fixture({relayOrigin:'https://vaultlix.com',memoryRelayFactory:()=>({issue:()=>({url:'wss://vaultlix.com/ws/nexa-video-agent?ticket=test',isClosed:()=>closed,eventsSince:()=>events,close(){bridgeClosed++;}}),close(){}})});
+ assert.equal((await h.request('start')).status,200);assert.equal((await h.request('heartbeat')).status,200);closed=true;const ended=await h.request('heartbeat');assert.equal(ended.status,410);assert.match(ended.body.error,/voice connection ended/);assert.deepEqual(ended.body.events,events);assert.equal(h.calls.at(-1).opts.method,'DELETE');assert.equal(bridgeClosed,1);assert.equal((await h.request('heartbeat')).status,410);await h.service.close();
+});
