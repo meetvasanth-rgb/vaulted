@@ -2,9 +2,9 @@
 const {memoryContext}=require('./vaisha-voice-memory');
 const {createVideoMemoryRelay}=require('./nexa-video-memory-relay');
 // A restricted, opt-in preview. Provider credentials and signed voice URLs stay server-side.
-function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,nilanAvatarId,nilanAgentId,nilanVoiceId,relayOrigin,authenticate,authorize,eligible,rateLimited,onDiagnostic=()=>{},memoryRelayFactory=createVideoMemoryRelay,fetchImpl=fetch,now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms))}) {
+function createNexaVideo({webSearch,runwayKey,avatarId,agentId,elevenKey,miraVoiceId,nilanAvatarId,nilanAgentId,nilanVoiceId,relayOrigin,authenticate,authorize,eligible,rateLimited,onDiagnostic=()=>{},memoryRelayFactory=createVideoMemoryRelay,fetchImpl=fetch,now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms))}) {
   const sessions=new Map();
-  const memoryRelay=relayOrigin?memoryRelayFactory({origin:relayOrigin}):null;
+  const memoryRelay=relayOrigin?memoryRelayFactory({origin:relayOrigin,webSearch}):null;
   const transcript=(s,data)=>({events:s?.bridge?.eventsSince(data?.transcriptCursor)||[]});
   const profiles={meera:{avatarId,agentId,voiceId:miraVoiceId},nilan:{avatarId:nilanAvatarId,agentId:nilanAgentId,voiceId:nilanVoiceId}};
   const configured=voice=>{const p=profiles[voice];return !!(runwayKey&&elevenKey&&p?.avatarId&&p.agentId&&p.voiceId);};
@@ -75,7 +75,7 @@ function createNexaVideo({runwayKey,avatarId,agentId,elevenKey,miraVoiceId,nilan
         const signedResponse=await fetchImpl('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id='+encodeURIComponent(profile.agentId),{headers,signal:AbortSignal.timeout(15000)});
         if(!signedResponse.ok)throw Error('Voice authorization failed');const signed=await signedResponse.json();
         if(gone())return;
-        if(memoryRelay)s.bridge=memoryRelay.issue({signedUrl:signed.signed_url,voiceId:profile.voiceId,memory:remembered,onClose:detail=>{if(detail.reason!=='closed')onDiagnostic({event:'nexa_video_relay_closed',sessionId:s.id,elapsedSeconds:Math.round((now()-s.startedAt)/1000),...detail});},valid:async()=>!s.cancelled&&!!authenticate(accountId,data.sessionToken)&&await available(accountId,voice)});
+        if(memoryRelay)s.bridge=memoryRelay.issue({accountId,signedUrl:signed.signed_url,voiceId:profile.voiceId,memory:remembered,onClose:detail=>{if(detail.reason!=='closed')onDiagnostic({event:'nexa_video_relay_closed',sessionId:s.id,elapsedSeconds:Math.round((now()-s.startedAt)/1000),...detail});},valid:async()=>!s.cancelled&&!!authenticate(accountId,data.sessionToken)&&await available(accountId,voice)});
         const created=await runway('realtime_sessions','POST',{model:'gwm1_avatars',avatar:{type:'custom',avatarId:profile.avatarId},maxDuration:1800,integration:{type:'elevenlabs',signedUrl:s.bridge?.url||signed.signed_url}});
         s.id=created.id;
         const deadline=now()+90000;
