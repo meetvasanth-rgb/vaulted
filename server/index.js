@@ -57,6 +57,8 @@ const PORT = process.env.PORT || 3000;
 const PROCESS_STARTED_AT = Date.now();
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || process.env.OPENAI_API || '';
+const {createWebSearch}=require('./nexa-web-search');
+const nexaWebSearch=createWebSearch({apiKey:OPENAI_API_KEY,model:process.env.OPENAI_VAISHA_MODEL || 'gpt-4.1-mini',rateLimited});
 const handleVaisha = createVaishaHandler({
   apiKey:OPENAI_API_KEY,
   model:process.env.OPENAI_VAISHA_MODEL || 'gpt-4.1-mini',
@@ -66,7 +68,7 @@ const handleVaisha = createVaishaHandler({
 const handleVaishaDictation = createVaishaDictationHandler({apiKey:OPENAI_API_KEY,authenticate:authenticateAccountSession,rateLimited,model:process.env.OPENAI_VAISHA_TRANSCRIBE_MODEL || 'gpt-transcribe'});
 const {createVoiceMemoryHandler}=require('./vaisha-voice-memory');
 const handleVaishaVoiceMemory=createVoiceMemoryHandler({apiKey:process.env.ANTHROPIC_API_KEY || '',authenticate:authenticateAccountSession,authorize:accountId=>vaishaVoiceAccessStore.hasAccess(accountId),rateLimited});
-const handleVaishaVoice = createElevenLabsVoice({getClientIp:clientIp,apiKey:process.env.ELEVENLABS_API_KEY || '',agentId:process.env.ELEVENLABS_VAISHA_AGENT_ID || '',
+const handleVaishaVoice = createElevenLabsVoice({webSearch:nexaWebSearch,getClientIp:clientIp,apiKey:process.env.ELEVENLABS_API_KEY || '',agentId:process.env.ELEVENLABS_VAISHA_AGENT_ID || '',
   miraVoiceId:process.env.ELEVENLABS_MIRA_VOICE_ID || undefined,nilanVoiceId:process.env.ELEVENLABS_NILAN_VOICE_ID || '',nilanAgentId:process.env.ELEVENLABS_NILAN_AGENT_ID || '',authorize:accountId=>vaishaVoiceAccessStore.hasAccess(accountId),authenticate:authenticateAccountSession,rateLimited});
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '';
 if (ADMIN_KEY && ADMIN_KEY.length < 32) console.warn('ADMIN_KEY is shorter than 32 characters — replace it with a stronger key.');
@@ -152,7 +154,7 @@ let postgresEnabled = false;
 let objectStorageEnabled = false;
 let adminAnnouncementTimer = null;
 const vaishaVoiceAccessStore = new VoiceAccessStore(() => postgresEnabled ? postgresStore.pool : null);
-const nexaVideo=createNexaVideo({onDiagnostic:detail=>console.warn(JSON.stringify(detail)),relayOrigin:'https://vaultlix.com',runwayKey:process.env.RUNWAYML_API_SECRET,avatarId:process.env.NEXA_MIRA_AVATAR_ID,agentId:process.env.ELEVENLABS_MIRA_VIDEO_AGENT_ID,nilanAvatarId:process.env.NEXA_NILAN_AVATAR_ID,nilanAgentId:process.env.ELEVENLABS_NILAN_VIDEO_AGENT_ID,nilanVoiceId:process.env.ELEVENLABS_NILAN_VOICE_ID,elevenKey:process.env.ELEVENLABS_API_KEY,miraVoiceId:process.env.ELEVENLABS_MIRA_VOICE_ID,authenticate:authenticateAccountSession,authorize:id=>vaishaVoiceAccessStore.hasAccess(id),eligible:createPreviewEligibility({numbers:process.env.NEXA_VIDEO_PREVIEW_NUMBERS,legacyNumber:process.env.NEXA_VIDEO_PREVIEW_NUMBER,findAccount:accountByPrivateNumber}),rateLimited});
+const nexaVideo=createNexaVideo({webSearch:nexaWebSearch,onDiagnostic:detail=>console.warn(JSON.stringify(detail)),relayOrigin:'https://vaultlix.com',runwayKey:process.env.RUNWAYML_API_SECRET,avatarId:process.env.NEXA_MIRA_AVATAR_ID,agentId:process.env.ELEVENLABS_MIRA_VIDEO_AGENT_ID,nilanAvatarId:process.env.NEXA_NILAN_AVATAR_ID,nilanAgentId:process.env.ELEVENLABS_NILAN_VIDEO_AGENT_ID,nilanVoiceId:process.env.ELEVENLABS_NILAN_VOICE_ID,elevenKey:process.env.ELEVENLABS_API_KEY,miraVoiceId:process.env.ELEVENLABS_MIRA_VOICE_ID,authenticate:authenticateAccountSession,authorize:id=>vaishaVoiceAccessStore.hasAccess(id),eligible:createPreviewEligibility({numbers:process.env.NEXA_VIDEO_PREVIEW_NUMBERS,legacyNumber:process.env.NEXA_VIDEO_PREVIEW_NUMBER,findAccount:accountByPrivateNumber}),rateLimited});
 const handleVaishaVoiceAccess = createVoiceAccessHandler({store:vaishaVoiceAccessStore,authenticate:authenticateAccountSession,rateLimited,findAccount:accountByPrivateNumber,configured:()=>handleVaishaVoice.configured()});
 const ANNOUNCEMENT_THUMBNAIL_LIFETIME_MS = 49 * 60 * 60 * 1000;
 const ANNOUNCEMENT_SCHEDULE_MAX_MS = 30 * 24 * 60 * 60 * 1000;

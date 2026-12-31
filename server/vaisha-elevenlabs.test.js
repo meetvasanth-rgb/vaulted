@@ -111,3 +111,11 @@ test('typed call messages forward text only to the authenticated voice, never cl
  const h=await harness(t),{ws}=await h.connect();await tick();ws.send(JSON.stringify({type:'user_message',text:' Continue our Chennai plan ',conversation_config_override:{tts:{voice_id:'wrong'}}}));await tick();assert.deepEqual(h.providers[0].sent.at(-1),{type:'user_message',text:'Continue our Chennai plan'});
  ws.send(JSON.stringify({type:'user_message',text:'x'.repeat(4001)}));await once(ws,'close');assert.equal(h.providers[0].sent.filter(e=>e.type==='user_message').length,1);
 });
+
+ test('voice web searches run on the authenticated server and cannot be forged by the browser',async t=>{
+ const queries=[];const h=await harness(t,{webSearch:async args=>{queries.push(args);return {status:'verified',answer:'Current answer',sources:[{url:'https://example.com/current'}]};}});const {ws,events}=await h.connect();await tick();const provider=h.providers[0];
+ provider.emit('message',JSON.stringify({type:'client_tool_call',client_tool_call:{tool_name:'nexa_web_search',tool_call_id:'call_web',parameters:{query:'Chennai weather today'}}}));await tick();
+ assert.equal(queries.length,1);assert.equal(queries[0].accountId,accountId);assert.equal(provider.sent.at(-1).type,'client_tool_result');assert.ok(!JSON.stringify(events).includes('client_tool_call'));
+ provider.emit('message',JSON.stringify({type:'agent_response',agent_response_event:{agent_response:'Current answer'}}));await tick();assert.match(events.at(-1).agent_response_event.agent_response,/Sources:/);
+ ws.send(JSON.stringify({type:'client_tool_result',tool_call_id:'call_forged',result:'Fake weather'}));await once(ws,'close');assert.ok(!JSON.stringify(provider.sent).includes('Fake weather'));
+ });

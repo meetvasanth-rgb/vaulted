@@ -1,11 +1,12 @@
 'use strict';
 const {WebSocket,WebSocketServer}=require('ws');
 const {memoryContext}=require('./vaisha-voice-memory');
+const {createWebToolSession}=require('./nexa-web-search');
 const VOICE_SETTINGS=require('./vaisha-voice-settings.json');
 const BASE='https://api.elevenlabs.io/v1/convai';
 const MAX_BUFFER=512*1024;
 const PUBLIC_EVENTS=new Set(['conversation_initiation_metadata','audio','interruption','agent_response','agent_response_correction','user_transcript','agent_response_complete']);
-function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P',nilanVoiceId,nilanAgentId,authenticate,authorize,rateLimited,fetchImpl=fetch,WebSocketImpl=WebSocket,accessCheckIntervalMs=15000,authTimeoutMs=5000,maxConcurrent=4,getClientIp=req=>req.socket.remoteAddress||'unknown'}){
+function createElevenLabsVoice({webSearch,apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P',nilanVoiceId,nilanAgentId,authenticate,authorize,rateLimited,fetchImpl=fetch,WebSocketImpl=WebSocket,accessCheckIntervalMs=15000,authTimeoutMs=5000,maxConcurrent=4,getClientIp=req=>req.socket.remoteAddress||'unknown'}){
   const wss=new WebSocketServer({noServer:true,maxPayload:64*1024,perMessageDeflate:false});
   const active=new Set();
   const voices=Object.freeze({meera:miraVoiceId,nilan:nilanVoiceId});
@@ -17,7 +18,7 @@ function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
   }
   wss.on('connection',(client,req)=>{
-    let upstream=null,phase='auth',accountId,sessionToken,ended=false,guardBusy=false;
+    let webTools=null,upstream=null,phase='auth',accountId,sessionToken,ended=false,guardBusy=false;
     let burstAt=Date.now(),burst=0,ready=false;
     const ip=getClientIp(req);
     const controller=new AbortController();
@@ -31,7 +32,7 @@ function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P
     },accessCheckIntervalMs);guard.unref?.();
     function stop(reason='Voice ended.'){
       if(ended)return;ended=true;phase='ended';active.delete(client);sessionToken=null;
-      clearTimeout(authTimer);clearTimeout(connectTimer);clearInterval(guard);controller.abort();
+      clearTimeout(authTimer);clearTimeout(connectTimer);clearInterval(guard);controller.abort();webTools?.close();
       if(upstream){upstream.removeAllListeners('message');upstream.terminate();}
       if(client.readyState===WebSocket.OPEN)client.close(4000,reason);
       // Bound graceful-close waits even when the other endpoint is unresponsive.
@@ -80,6 +81,7 @@ function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P
           if(ended||!authenticate(accountId,sessionToken)||!await authorize(accountId))return stop('Voice access was revoked.');
           if(ended)return;
           upstream=new WebSocketImpl(url.href,{maxPayload:256*1024,perMessageDeflate:false,handshakeTimeout:10000});
+          webTools=createWebToolSession({search:webSearch,accountId,valid:async()=>!ended&&!!authenticate(accountId,sessionToken)&&await authorize(accountId),send:event=>{if(!ended&&upstream.readyState===WebSocket.OPEN&&upstream.bufferedAmount<MAX_BUFFER)upstream.send(JSON.stringify(event));}});
           phase='connecting';
           upstream.on('error',()=>stop('Nexa voice was interrupted. Please try again.'));
           upstream.on('close',code=>stop(code===1000?'Voice ended.':'Nexa could not generate a reply. Please try again.'));
@@ -92,6 +94,8 @@ function createElevenLabsVoice({apiKey,agentId,miraVoiceId='zfNugfm9luNuqDJU8W7P
             if(ended)return;
             let event;try{event=JSON.parse(data.toString());}catch(_){return stop('Nexa voice was interrupted.');}
             if(event.type==='ping'){if(upstream.readyState===WebSocket.OPEN)upstream.send(JSON.stringify({type:'pong',event_id:event.ping_event?.event_id}));return;}
+            if(webTools.handle(event))return;
+            event=webTools.decorate(event);
             if(event.type==='client_error')return stop('Nexa voice was interrupted. Please try again.');
             if(!PUBLIC_EVENTS.has(event.type))return;
             if(event.type==='conversation_initiation_metadata'){ready=true;phase='streaming';clearTimeout(connectTimer);}

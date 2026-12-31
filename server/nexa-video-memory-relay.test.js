@@ -1,12 +1,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http'),{EventEmitter,once}=require('node:events');
 const {WebSocket}=require('ws');const {createVideoMemoryRelay}=require('./nexa-video-memory-relay');
-async function setup(t){
+async function setup(t,options={}){
  const upstreams=[];
  class Upstream extends EventEmitter{constructor(url){super();this.url=url;this.readyState=0;this.bufferedAmount=0;this.sent=[];upstreams.push(this);queueMicrotask(()=>{this.readyState=1;this.emit('open');});}send(raw){this.sent.push(JSON.parse(raw));}terminate(){this.readyState=3;this.emit('close');}}
- const server=http.createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const relay=createVideoMemoryRelay({origin:'http://127.0.0.1:'+server.address().port,WebSocketImpl:Upstream,guardMs:10});server.on('upgrade',(req,socket,head)=>relay.upgrade(req,socket,head));
+ const server=http.createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const relay=createVideoMemoryRelay({origin:'http://127.0.0.1:'+server.address().port,WebSocketImpl:Upstream,guardMs:10,...options});server.on('upgrade',(req,socket,head)=>relay.upgrade(req,socket,head));
  t.after(()=>{relay.close();server.close();server.closeAllConnections();});
  const memory=JSON.stringify({preferences:{addressAs:'Ammu'},sessions:[]});let allowed=true;
- const ticket=relay.issue({signedUrl:'wss://api.elevenlabs.io/v1/convai/conversation?authorization=provider-only',voiceId:'selected-voice',memory,valid:async()=>allowed});
+ const ticket=relay.issue({accountId:'a'.repeat(64),signedUrl:'wss://api.elevenlabs.io/v1/convai/conversation?authorization=provider-only',voiceId:'selected-voice',memory,valid:async()=>allowed});
  return {relay,ticket,upstreams,memory,revoke:()=>allowed=false};
 }
 test('provider receives the selected voice and account context, never client-injected overrides',async t=>{
@@ -38,3 +38,9 @@ test('typed video messages require a ready active relay and contain only user te
 test('closed upstreams are observable to heartbeat without exposing transcripts or provider reasons',async t=>{
  const h=await setup(t),client=new WebSocket(h.ticket.url);assert.equal(h.ticket.isClosed(),false);await once(client,'open');while(!h.upstreams[0]?.sent.length)await new Promise(r=>setImmediate(r));h.upstreams[0].emit('close',1006,Buffer.from('private provider detail'));assert.equal(h.ticket.isClosed(),true);assert.equal(h.ticket.sendText('retry'),false);
 });
+
+ test('video searches execute inside the server relay, preserving original audio and sourced transcript',async t=>{
+ const queries=[];const h=await setup(t,{webSearch:async args=>{queries.push(args);return {status:'verified',answer:'Current result',sources:[{url:'https://example.com/current'}]};}});const client=new WebSocket(h.ticket.url);await once(client,'open');while(!h.upstreams[0]?.sent.length)await new Promise(r=>setImmediate(r));const up=h.upstreams[0];
+ up.emit('message',JSON.stringify({type:'conversation_initiation_metadata'}));up.emit('message',JSON.stringify({type:'client_tool_call',client_tool_call:{tool_name:'nexa_web_search',tool_call_id:'call_video',parameters:{query:'Chennai weather'}}}));await new Promise(r=>setImmediate(r));
+ assert.equal(queries[0].accountId,'a'.repeat(64));assert.equal(up.sent.at(-1).type,'client_tool_result');up.emit('message',JSON.stringify({type:'agent_response',agent_response_event:{agent_response:'Current result'}}));assert.match(h.ticket.eventsSince()[0].message,/Sources:/);h.ticket.close();
+ });
